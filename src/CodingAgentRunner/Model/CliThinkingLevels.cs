@@ -98,7 +98,7 @@ public static class CliThinkingLevels
             return [];
         }
 
-        if (string.Equals(cli, CliTypes.Antigravity, StringComparison.OrdinalIgnoreCase))
+        if (cli is CliTypes.Antigravity or CliTypes.Agy)
             return AntigravityLevels;
 
         return [];
@@ -148,7 +148,7 @@ public static class CliThinkingLevels
         if (levels.Count == 0) return null;
         // agy model slugs may already encode effort (for example argon-low).
         // Omit --effort unless the caller selects one explicitly.
-        if (string.Equals(cli, CliTypes.Antigravity, StringComparison.OrdinalIgnoreCase))
+        if (cli is CliTypes.Antigravity or CliTypes.Agy)
             return null;
         if (string.Equals(cli, CliTypes.Codex, StringComparison.OrdinalIgnoreCase))
             return Medium;
@@ -174,6 +174,8 @@ public static class CliThinkingLevels
         var value = string.IsNullOrWhiteSpace(requested)
             ? DefaultFor(cliType, model, discoveredCatalog)
             : requested.Trim().ToLowerInvariant();
+        if (string.Equals(cliType, CliTypes.Agy, StringComparison.OrdinalIgnoreCase))
+            value = value switch { Minimal => Low, Ultra => Max, _ => value };
         if (value is null) return null;
         return levels.Contains(value, StringComparer.OrdinalIgnoreCase)
             ? levels.First(x => string.Equals(x, value, StringComparison.OrdinalIgnoreCase))

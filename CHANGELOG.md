@@ -10,6 +10,10 @@ All notable changes to CodingAgentRunner are recorded here. The format follows
 
 ### Added
 
+- The opt-in `agy` descriptor runs Antigravity print mode using stream-JSON
+  stdin and stdout. It reports session ids, tool updates, token usage, and
+  soft permission denials through `AgyEventAdapter`.
+
 - Claude Haiku 5.5 in the known-model, thinking-level, and price tables. Its
   prices switch for the whole request when prompt input exceeds 100,000 tokens.
 - GPT-6.1 Terra, GPT-6.1 Sol, GPT-6 Sol and Luna, and Claude Opus 5 and 5.5,

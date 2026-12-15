@@ -130,3 +130,37 @@ provisioning script — which the `CliSetupInfo` data is designed to feed.
 Antigravity runs the official `agy` binary with the operator’s existing sign-in. Its stdin stream uses `{"event":"user","message":{"content":"..."}}`; closing stdin ends a one-turn run. This input mode activates headless processing without a positional `-p` prompt, so large prompts stay off argv. The runner does not read, copy, or inject credentials. The [vendor FAQ](https://antigravity.google/docs/faq/) says headless `agy -p` is intended for direct scripting and CI, and that wrapping `agy` in third-party coding agents or applications is not supported under consumer plans. This descriptor supports functional tests; routing policy belongs to the host.
 
 The default Antigravity binary locations are `%LOCALAPPDATA%\agy\bin\agy.exe` on Windows and `~/.local/bin/agy` on Linux/macOS. The runner falls back to `agy` on PATH.
+
+### agy print mode
+
+Select `runner.Agy` or `runner.Get(CliTypes.Agy)` explicitly. The driver uses
+shared context and stays outside `CliTypes.All` during staged adoption.
+`CliOptions.AgyPath` sets the executable for runs, the `--version` probe, and
+`DiscoverModelsAsync(CliTypes.Agy)`. The default checks the native install
+location and then PATH.
+
+The driver launches
+`agy -p= --input-format stream-json --output-format stream-json`. In agy
+1.5.30, `-p=` supplies an empty flag value so the next switch stays a switch.
+The driver writes one UTF-8 NDJSON user message
+(`{"event":"user","message":{"content":"..."}}`) and closes stdin. It sets
+`AGY_CLI_DISABLE_AUTO_UPDATE=true` on each run.
+
+| Request value | Launch arguments |
+|---|---|
+| `Model` | `--model <id>` using the id from `agy models` |
+| `ThinkingLevel` | `--effort low\|medium\|high\|xhigh\|max`. Minimal maps to low and Ultra maps to max. |
+| `ResumeSessionId` | `--conversation <id>` using the id from `SessionStarted` |
+| `Yolo` (default) | `--dangerously-skip-permissions` |
+| `WorkspaceWrite` | `--mode auto --sandbox` |
+| `ReadOnly` | `--mode plan` |
+
+Omit the model and effort values to use the CLI defaults. The host chooses the
+model and its supported effort. The host owns the filesystem boundary for plan
+mode. Existing consumers can continue to resolve `gemini` and `antigravity`
+through their original type ids.
+
+On Unix, `Stop` and cancellation send SIGINT and give agy up to two seconds to
+emit its terminal result before the runner kills the remaining process tree.
+Windows uses the existing tree stop. A custom spawner's kill override owns the
+stop when supplied.

@@ -25,7 +25,7 @@ internal static class BuiltInDescriptors
 
     /// <summary>A fresh catalog with every built-in descriptor registered.</summary>
     public static CliCatalog DefaultCatalog() => new CliCatalog()
-        .Register(Claude).Register(Codex).Register(Gemini).Register(Antigravity);
+        .Register(Claude).Register(Codex).Register(Gemini).Register(Antigravity).Register(Agy);
 
     /// <summary>Resolve a built-in descriptor by CLI type (used by the runner + tests).</summary>
     public static CliDescriptor Get(string cliType) => DefaultCatalog().Get(cliType);
@@ -231,10 +231,51 @@ internal static class BuiltInDescriptors
             Executable = SafeResolve(ctx.CliPath),
             Argv = argv,
             WorkingDirectory = r.WorkingDirectory,
-            StdinPayload = JsonSerializer.Serialize(new { @event = "user", message = new { content = r.Prompt } }) + "\n",
+            StdinPayload = AgyUserEvent(r.Prompt),
             NormalizedModel = ctx.ResolvedModel,
         };
     }
+
+    // ── agy print mode ──────────────────────────────────────────────────
+
+    public static readonly CliDescriptor Agy = new()
+    {
+        CliType = CliTypes.Agy,
+        GetCliPath = o => o.AgyPath ?? DefaultAntigravityPath(),
+        Capabilities = m => Capabilities(CliTypes.Agy, m, supportsCleanContext: false, supportsResume: true),
+        CanResumeSessionId = static id => !string.IsNullOrWhiteSpace(id),
+        InterruptClassifier = InterruptClassifiers.None,
+        Liveness = LivenessSpec.InBandDefault,
+        Parse = AgyEventAdapter.Map,
+        CreateRunParser = static () => new AgyEventAdapter().Parse,
+        InterruptGracePeriod = TimeSpan.FromSeconds(2),
+        BuildLaunch = AgyLaunch,
+    };
+
+    private static LaunchSpec AgyLaunch(CliLaunchContext ctx)
+    {
+        var request = ctx.Request;
+        var argv = new List<string> { "-p=", "--input-format", "stream-json", "--output-format", "stream-json" };
+        if (!string.IsNullOrWhiteSpace(ctx.ResolvedModel))
+            argv.AddRange(["--model", ctx.ResolvedModel]);
+        if (!string.IsNullOrWhiteSpace(ctx.ResolvedThinkingLevel))
+            argv.AddRange(["--effort", ctx.ResolvedThinkingLevel]);
+        if (!string.IsNullOrWhiteSpace(request.ResumeSessionId))
+            argv.AddRange(["--conversation", request.ResumeSessionId]);
+        argv.AddRange(CliPermissionFlags.For(CliTypes.Agy, request.PermissionMode));
+        return new LaunchSpec
+        {
+            Executable = SafeResolve(ctx.CliPath),
+            Argv = argv,
+            WorkingDirectory = request.WorkingDirectory,
+            StdinPayload = AgyUserEvent(request.Prompt),
+            NormalizedModel = ctx.ResolvedModel,
+            EnvironmentOverrides = new Dictionary<string, string> { ["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true" },
+        };
+    }
+
+    private static string AgyUserEvent(string prompt)
+        => JsonSerializer.Serialize(new { @event = "user", message = new { content = prompt } }) + "\n";
 
     // ── shared helpers ──────────────────────────────────────────────────
 

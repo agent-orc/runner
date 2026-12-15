@@ -25,18 +25,24 @@ public sealed class AntigravityCliModelDiscovery : ICliModelDiscovery
 
     /// <summary>Create discovery using the runner's configured agy path and process spawner.</summary>
     public AntigravityCliModelDiscovery(CliOptions? options = null, TimeProvider? timeProvider = null)
+        : this(options, timeProvider, CliTypes.Antigravity)
+    {
+    }
+
+    internal AntigravityCliModelDiscovery(CliOptions? options, TimeProvider? timeProvider, string cliType)
     {
         _options = options ?? new CliOptions();
         _timeProvider = timeProvider ?? TimeProvider.System;
+        CliType = cliType;
     }
 
     /// <inheritdoc />
-    public string CliType => CliTypes.Antigravity;
+    public string CliType { get; }
 
     /// <inheritdoc />
     public async Task<CliModelCatalog> DiscoverAsync(CancellationToken ct = default)
     {
-        var executable = _options.AntigravityPath ?? BuiltInDescriptors.DefaultAntigravityPath();
+        var executable = BuiltInDescriptors.Get(CliType).GetCliPath(_options);
         string? version = null;
         IReadOnlyList<CliModelInfo> models = [];
         try

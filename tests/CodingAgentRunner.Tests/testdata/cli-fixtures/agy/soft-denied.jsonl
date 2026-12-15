@@ -1,0 +1,2 @@
+{"event":"init","init":{"permission_mode":"plan"}}
+{"event":"result","result":{"conversation_id":"conversation-redacted","status":"SUCCESS","response":"I could not read the URL.","denied_actions":[{"action":"read_url","display_name":"ReadUrlContent"}]}}

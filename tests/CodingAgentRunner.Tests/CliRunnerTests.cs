@@ -16,6 +16,7 @@ public class CliRunnerTests
         Assert.Equal(CliTypes.Codex, runner.Get("codex").CliType);
         Assert.Equal(CliTypes.Gemini, runner.Get("gemini").CliType);
         Assert.Equal(CliTypes.Antigravity, runner.Get("antigravity").CliType);
+        Assert.Equal(CliTypes.Agy, runner.Get("AGY").CliType);
     }
 
     [Fact]
@@ -56,6 +57,8 @@ public class CliRunnerTests
     public void Drivers_CoverEverySupportedCli()
     {
         var runner = new CliRunner();
-        Assert.Equal(4, runner.Drivers.Count);   // claude, codex, gemini, antigravity
+        Assert.Equal(5, runner.Drivers.Count);
+        Assert.Same(runner.Get(CliTypes.Agy), runner.Agy);
+        Assert.DoesNotContain(CliTypes.Agy, CliTypes.All);
     }
 }

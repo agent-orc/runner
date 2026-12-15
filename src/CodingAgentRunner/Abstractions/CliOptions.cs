@@ -31,6 +31,9 @@ public sealed record CliOptions
     /// <summary>Explicit path/command for the Antigravity CLI (default: native <c>agy</c> install path, then PATH).</summary>
     public string? AntigravityPath { get; init; }
 
+    /// <summary>Explicit path/command for the agy print-mode driver (default: native install path, then PATH).</summary>
+    public string? AgyPath { get; init; }
+
     /// <summary>Extra environment variables applied to every spawned CLI process.</summary>
     public IReadOnlyDictionary<string, string>? EnvironmentOverrides { get; init; }
 

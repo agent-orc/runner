@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
@@ -330,9 +331,9 @@ internal sealed class CliRunEngine : ICliDriver
         psi.RedirectStandardInput = !string.IsNullOrEmpty(stdinPayload);
 
         EnvironmentHardening.Apply(psi, Options.Hardening, Options.EnvironmentOverrides);
-        foreach (var kv in launch.EnvironmentOverrides) psi.Environment[kv.Key] = kv.Value;
         if (request.ExtraEnvironment is not null)
             foreach (var kv in request.ExtraEnvironment) psi.Environment[kv.Key] = kv.Value;
+        foreach (var kv in launch.EnvironmentOverrides) psi.Environment[kv.Key] = kv.Value;
 
         CliCleanContextLease? cleanContext = null;
         var activeCleanContext = request.CleanContextLease;
@@ -389,6 +390,9 @@ internal sealed class CliRunEngine : ICliDriver
         var logDir = LogPaths.GetRunLogDirectory(request.RunId);
         var info = new ProcInfo(process, run, request)
         {
+            Parse = _descriptor.CreateRunParser?.Invoke() ?? _descriptor.Parse,
+            InterruptResult = _descriptor.InterruptGracePeriod.HasValue
+                ? new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) : null,
             OutputLog = new RunLogStore(logDir),
             ChildStdin = child.Stdin,
             KillOverride = child.KillOverride,
@@ -422,8 +426,10 @@ internal sealed class CliRunEngine : ICliDriver
         info.OutputLog.Append(startedLine);
         try { OnOutput?.Invoke(request.RunId, startedLine); } catch { }
 
-        info.StdoutReadTask = ReadStreamAsync(request.RunId, child.Stdout, "stdout", info, ct);
-        info.StderrReadTask = ReadStreamAsync(request.RunId, child.Stderr, "stderr", info, ct);
+        // Keep the pipes open on cancellation so an interrupt result can be observed.
+        var readToken = info.InterruptResult is null ? ct : CancellationToken.None;
+        info.StdoutReadTask = ReadStreamAsync(request.RunId, child.Stdout, "stdout", info, readToken);
+        info.StderrReadTask = ReadStreamAsync(request.RunId, child.Stderr, "stderr", info, readToken);
         _ = MonitorProcessAsync(request.RunId, process, info, ct);
 
         return (run, null);
@@ -482,12 +488,15 @@ internal sealed class CliRunEngine : ICliDriver
                 }
 
                 IEnumerable<CliRunEvent>? events = null;
-                try { events = _descriptor.Parse(raw.Text, runId, streamKind); }
+                try { events = info.Parse(raw.Text, runId, streamKind); }
                 catch (Exception ex) { Logger.LogWarning(ex, "descriptor.Parse threw for {RunId}; skipping typed events for this line", runId); }
                 if (events != null)
                     foreach (var evt in events)
                     {
                         if (evt is CliRunEvent.TurnFailed tf) info.LastFailureReason = tf.Reason;
+                        if (evt is CliRunEvent.TurnCompleted or CliRunEvent.TurnFailed
+                            or CliRunEvent.Interrupt { Reason: InterruptReason.TurnInterrupted })
+                            info.InterruptResult?.TrySetResult();
                         info.Phase = RunPhaseTransitions.Apply(info.Phase, evt);
                         RaiseRunEvent(runId, evt);
                         if (evt is CliRunEvent.TurnFailed failed
@@ -557,6 +566,11 @@ internal sealed class CliRunEngine : ICliDriver
         {
             try { await process.WaitForExitAsync(ct).ConfigureAwait(false); }
             catch (OperationCanceledException) { Stop(runId, RunStopReason.Cancelled); }
+
+            Task? gracefulStop;
+            lock (info) gracefulStop = info.GracefulStop;
+            if (gracefulStop is not null)
+                await gracefulStop.ConfigureAwait(false);
 
             try
             {
@@ -698,6 +712,20 @@ internal sealed class CliRunEngine : ICliDriver
         if (!_processes.TryGetValue(runId, out var info)) return false;
         try
         {
+            if (_descriptor.InterruptGracePeriod is { } grace && !OperatingSystem.IsWindows()
+                && info.KillOverride is null)
+            {
+                lock (info)
+                {
+                    if (info.GracefulStop is null && !SafeHasExited(info.Process))
+                    {
+                        info.StopReason = reason;
+                        info.GracefulStop = InterruptThenKillAsync(runId, info, grace);
+                    }
+                }
+                return true;
+            }
+
             if (!SafeHasExited(info.Process))
             {
                 info.StopReason = reason;
@@ -759,6 +787,33 @@ internal sealed class CliRunEngine : ICliDriver
 
     // ── Process-tree kill ───────────────────────────────────────────────
 
+    private async Task InterruptThenKillAsync(string runId, ProcInfo info, TimeSpan grace)
+    {
+        try
+        {
+            // SIGINT is 2 on the supported Unix platforms.
+            if (SendSignal(info.Process.Id, 2) == 0)
+                await info.InterruptResult!.Task.WaitAsync(grace).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            Logger.LogDebug("No interrupt result within the grace period for {RunId}", runId);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Failed to interrupt {Cli} process for {RunId}", CliType, runId);
+        }
+        if (SafeHasExited(info.Process))
+            return;
+
+        KillProcessTree(info.Process);
+        try { await info.Process.WaitForExitAsync().WaitAsync(grace).ConfigureAwait(false); }
+        catch (Exception ex) { Logger.LogWarning(ex, "Failed waiting for {Cli} process exit for {RunId}", CliType, runId); }
+    }
+
+    [DllImport("libc", EntryPoint = "kill")]
+    private static extern int SendSignal(int pid, int signal);
+
     private void KillProcessTree(Process process)
     {
         int pid;
@@ -817,6 +872,9 @@ internal sealed class CliRunEngine : ICliDriver
         public RunLogStore OutputLog { get; init; } = null!;
         public Stream? ChildStdin { get; init; }
         public Action<RunStopReason>? KillOverride { get; init; }
+        public required CliParser Parse { get; init; }
+        public TaskCompletionSource? InterruptResult { get; init; }
+        public Task? GracefulStop { get; set; }
         public CliCleanContextLease? CleanContext { get; set; }
         public SubagentMaterialization? Subagents { get; set; }
         public RunStopReason StopReason { get; set; } = RunStopReason.None;

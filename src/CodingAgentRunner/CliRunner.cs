@@ -57,6 +57,7 @@ public sealed class CliRunner
             [CliTypes.Claude] = new ClaudeCliModelDiscovery(_options, _options.ModelDiscoveryTimeProvider),
             [CliTypes.Codex] = new CodexCliModelDiscovery(_options, _options.ModelDiscoveryTimeProvider),
             [CliTypes.Antigravity] = new AntigravityCliModelDiscovery(_options, _options.ModelDiscoveryTimeProvider),
+            [CliTypes.Agy] = new AntigravityCliModelDiscovery(_options, _options.ModelDiscoveryTimeProvider, CliTypes.Agy),
         };
         if (modelDiscoveries is not null)
         {
@@ -87,6 +88,9 @@ public sealed class CliRunner
 #pragma warning restore CS0618
     /// <summary>The Google Antigravity (agy) driver. Sugar for <c>Get(CliTypes.Antigravity)</c>.</summary>
     public ICliDriver Antigravity => Get(CliTypes.Antigravity);
+
+    /// <summary>The opt-in agy print-mode driver. Sugar for <c>Get(CliTypes.Agy)</c>.</summary>
+    public ICliDriver Agy => Get(CliTypes.Agy);
 
     /// <summary>The drivers, one per supported CLI.</summary>
     public IReadOnlyCollection<ICliDriver> Drivers => _drivers.Values;

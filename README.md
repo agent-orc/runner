@@ -43,7 +43,8 @@ The library targets known coding-agent CLIs in their specific versions — it is
 | Claude Code | `claude` | supported | clean or shared | Claude `stream-json` adapter | First-class driver. |
 | OpenAI Codex | `codex` | supported | clean or shared | Codex `stream-json` adapter | First-class driver, including reasoning-model liveness metadata. |
 | Google Gemini | `gemini` | deprecated (`[Obsolete]`) | shared only | Gemini adapter | Unsupported. Public surface marked `[Obsolete]`; removal planned before 1.0. |
-| Google Antigravity (`agy`) | `antigravity` | driver shipped | shared only | Antigravity adapter | Maintained Google path; kept out of the default selectable set (`CliTypes.All`) until a consumer migrates. |
+| Google Antigravity print mode | `agy` | opt-in | shared only | `AgyEventAdapter` | Resolve with `runner.Agy` or `runner.Get("agy")`. See [agy print mode](docs/cli-setup.md#agy-print-mode). |
+| Google Antigravity | `antigravity` | compatibility driver | shared only | Antigravity adapter | Retains the existing launch and event contract. |
 | GitHub Copilot | `copilot` | removed | n/a | no supported adapter | Removed because the headless path was PTY/TUI-dependent and did not fit the hardened structured stream engine. |
 
 `CliRunner.DiscoverModelsAsync(cliType, forceRefresh, ct)` returns the known models

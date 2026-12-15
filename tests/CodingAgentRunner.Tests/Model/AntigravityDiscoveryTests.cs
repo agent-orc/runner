@@ -34,8 +34,10 @@ public class AntigravityDiscoveryTests
         finally { File.Delete(path); }
     }
 
-    [Fact]
-    public async Task Discovery_InvokesModelsCommand()
+    [Theory]
+    [InlineData(CliTypes.Antigravity)]
+    [InlineData(CliTypes.Agy)]
+    public async Task Discovery_InvokesModelsCommand(string cliType)
     {
         if (OperatingSystem.IsWindows()) return;
         var path = Path.Combine(Path.GetTempPath(), "agy-models-" + Guid.NewGuid().ToString("N"));
@@ -45,8 +47,12 @@ public class AntigravityDiscoveryTests
         try
         {
             File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            var discovery = new AntigravityCliModelDiscovery(new CliOptions { AntigravityPath = path });
-            var catalog = await discovery.DiscoverAsync();
+            var options = cliType == CliTypes.Agy
+                ? new CliOptions { AgyPath = path }
+                : new CliOptions { AntigravityPath = path };
+            var runner = new CliRunner(options);
+            var catalog = await runner.DiscoverModelsAsync(cliType);
+            Assert.Equal(cliType, catalog.CliType);
             Assert.Equal("1.4.0", catalog.CliVersion);
             Assert.Equal("gemini-4-argon-low", Assert.Single(catalog.Models).Id);
         }

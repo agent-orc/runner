@@ -26,4 +26,7 @@ public enum InterruptReason
 
     /// <summary>A legacy CLI stopped without emitting a terminal completion frame (the silent-completion class).</summary>
     SilentCompletion,
+
+    /// <summary>The CLI reported that its turn was canceled or interrupted.</summary>
+    TurnInterrupted,
 }

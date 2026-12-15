@@ -96,6 +96,9 @@ public sealed record CliDescriptor
     /// <summary>Maps raw output lines onto typed events (model-blind).</summary>
     public required CliParser Parse { get; init; }
 
+    internal Func<CliParser>? CreateRunParser { get; init; }
+    internal TimeSpan? InterruptGracePeriod { get; init; }
+
     /// <summary>Recognises stop conditions per line; the engine maps a verdict onto a <see cref="CliRunEvent.Interrupt"/>. Use <see cref="InterruptClassifiers.None"/> for a CLI with no special grammar.</summary>
     public required IInterruptClassifier InterruptClassifier { get; init; }
 

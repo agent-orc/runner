@@ -20,3 +20,13 @@ dotnet test --filter Category=StreamParsingFixtures
 It was produced with `codex exec --experimental-json --skip-git-repo-check
 --sandbox read-only -m gpt-6.1-terra -c 'model_reasoning_effort="none"' -`
 and the input `Reply exactly READY.`. The adapter test replays all four frames.
+
+`agy/1.5.30-auth-error.jsonl` is stdout captured from the checksum-verified
+Google Antigravity CLI 1.5.30 Linux binary. It ran with
+`-p= --input-format stream-json --output-format stream-json --mode plan` in a
+temporary home using the stdin content `Reply with one word: hello.`. No
+conversation id was allocated before authentication failed.
+
+The other files in `agy/` are protocol examples for successful, resumed,
+interrupted, and soft-denied runs. Their data and ids are synthetic. The stderr
+example uses the same notice text as the existing Antigravity adapter test.

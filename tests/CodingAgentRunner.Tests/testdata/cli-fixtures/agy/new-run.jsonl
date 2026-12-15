@@ -1,0 +1,6 @@
+{"event":"init","init":{"cwd":"/work","tools":["read_file"],"permission_mode":"plan","model":"gemini-4-argon-low"}}
+{"event":"step_update","step_update":{"step_index":0,"state":"DONE","step_type":"user_input"}}
+{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","step_type":"tool","tool_info":{"name":"read_file","parameters":{"path":"README.md"}}}}
+{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"tool","tool_info":{"output":"Title\nLine two"}}}
+{"event":"step_update","step_update":{"step_index":2,"state":"ACTIVE","step_type":"agent_response","text_delta":"Hello"}}
+{"event":"result","result":{"conversation_id":"conversation-redacted","status":"SUCCESS","response":"Hello","duration_seconds":3,"num_turns":1,"usage":{"input_tokens":7739,"output_tokens":1,"thinking_tokens":23,"cache_read_tokens":18,"total_tokens":7763}}}

@@ -23,7 +23,7 @@ on top.
 │   Abstractions  CliOptions · ILogger · home/log providers          │
 └────────────────────────────────────────────────────────────────┘
                  ▲ spawns + reads
-        coding-agent CLI (claude · codex · gemini · antigravity)
+        coding-agent CLI (claude · codex · gemini · antigravity · agy)
 ```
 
 ## The public surface
@@ -59,9 +59,11 @@ Most uses need five public types — `CliRunner`, `CliOptions`, `CliRunRequest`,
 `CliRunInfo`, and `CliRunEvent`. One layer down the descriptor model is also public
 and inspectable: `CliDescriptor`, `ICliCatalog` / `CliCatalog`, and the launch-time
 `LaunchSpec` / `CliLaunchContext`. The per-CLI stream-json adapters are public too —
-`ClaudeEventAdapter` / `CodexEventAdapter` / `GeminiEventAdapter` / `AntigravityEventAdapter` each expose a static
-`Map(line, runId)`, so you can turn a CLI's output line into typed events without
-spawning a process (replay, tests, benchmarks). The built-in descriptors and the run
+`ClaudeEventAdapter`, `CodexEventAdapter`, `GeminiEventAdapter`,
+`AntigravityEventAdapter`, and `AgyEventAdapter` expose a static `Map(line, runId)`
+for isolated frames. To replay a whole agy run in order, create one
+`AgyEventAdapter` and call `Parse(line, runId, stream)` for each line. The adapter
+retains session and tool state for that run. The built-in descriptors and the run
 engine (`CliRunEngine`) stay `internal` — reachable only through `CliRunner` / the
 catalog. The spawner, the hardening, and the log stores stay `internal` too: that
 machine room is not part of the contract, and there is **no "add your own CLI"
@@ -313,7 +315,8 @@ the event stream never references the package.
 | Claude Code | `claude` | supported | clean or shared | Claude adapter | First-class driver. |
 | OpenAI Codex | `codex` | supported | clean or shared | Codex adapter | First-class driver, including reasoning-model liveness metadata. |
 | Google Gemini | `gemini` | deprecated (`[Obsolete]`) | shared only | Gemini adapter | Unsupported. Public surface marked `[Obsolete]`; the driver still resolves, removal planned before 1.0. |
-| Google Antigravity (`agy`) | `antigravity` | driver shipped | shared only | Antigravity adapter | Maintained Google path; kept out of `CliTypes.All` until a consumer migrates. |
+| Google Antigravity print mode | `agy` | opt-in | shared only | `AgyEventAdapter` | Explicit selection through `CliRunner.Agy`. |
+| Google Antigravity | `antigravity` | compatibility driver | shared only | Antigravity adapter | Existing launch and event contract. |
 
 The GitHub Copilot driver was supported earlier but has been removed: its headless
 surface was PTY/TUI-dependent and couldn't share the hardened structured spawn/stream

@@ -23,6 +23,44 @@ public class CliDriverArgvTests
     private static LaunchSpec Launch(CliDescriptor descriptor, CliRunRequest req, CliOptions? options = null)
         => new CliRunEngine(descriptor, options).BuildLaunchForTest(req);
 
+    [Theory]
+    [InlineData(null, "--dangerously-skip-permissions")]
+    [InlineData("workspace-write", "--mode auto --sandbox")]
+    [InlineData("read-only", "--mode plan")]
+    public void Agy_LaunchesPrintModeWithExactPermissionFlags(string? permission, string flags)
+    {
+        const string prompt = "line one\n\"line two\"";
+        var launch = Launch(BuiltInDescriptors.Get("agy"), Req(perm: permission) with { Prompt = prompt });
+
+        Assert.Equal(["-p=", "--input-format", "stream-json", "--output-format", "stream-json", .. flags.Split(' ')],
+            launch.Argv);
+        Assert.Equal("true", launch.EnvironmentOverrides["AGY_CLI_DISABLE_AUTO_UPDATE"]);
+        var line = Assert.Single(launch.StdinPayload!.Split('\n', StringSplitOptions.RemoveEmptyEntries));
+        Assert.EndsWith("\n", launch.StdinPayload);
+        using var json = System.Text.Json.JsonDocument.Parse(line);
+        Assert.Equal("user", json.RootElement.GetProperty("event").GetString());
+        Assert.Equal(prompt, json.RootElement.GetProperty("message").GetProperty("content").GetString());
+    }
+
+    [Theory]
+    [InlineData("Minimal", "low")]
+    [InlineData("Low", "low")]
+    [InlineData("Medium", "medium")]
+    [InlineData("High", "high")]
+    [InlineData("XHigh", "xhigh")]
+    [InlineData("Ultra", "max")]
+    [InlineData("Max", "max")]
+    public void Agy_ResumesWithTheRequestedModelAndMappedEffort(string effort, string mapped)
+    {
+        var launch = Launch(BuiltInDescriptors.Get("AGY"),
+            Req("gemini-4-argon", effort, "read-only", "conversation-redacted", resume: true),
+            new CliOptions { AgyPath = "test-agy" });
+        Assert.Equal("test-agy", launch.Executable);
+        Assert.Equal(["-p=", "--input-format", "stream-json", "--output-format", "stream-json",
+            "--model", "gemini-4-argon", "--effort", mapped, "--conversation", "conversation-redacted",
+            "--mode", "plan"], launch.Argv);
+    }
+
     [Fact]
     public void Claude_DefaultArgvTransport_PreservesExistingLaunchExactly()
     {

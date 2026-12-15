@@ -21,6 +21,9 @@ public static class CliTypes
     /// </summary>
     public const string Antigravity = "antigravity";
 
+    /// <summary>Opt-in Antigravity print-mode driver. Resolve it explicitly during staged adoption.</summary>
+    public const string Agy = "agy";
+
     /// <summary>
     /// Sentinel for "no automated CLI resolver" (e.g. a router fallback that needs
     /// a human). Deliberately NOT part of <see cref="All"/> / <see cref="IsValid"/> —
@@ -41,5 +44,7 @@ public static class CliTypes
     public static string Normalize(string? type) =>
         string.Equals(type, Antigravity, StringComparison.OrdinalIgnoreCase)
             ? Antigravity
-            : IsValid(type) ? type!.ToLowerInvariant() : Claude;
+            : string.Equals(type, Agy, StringComparison.OrdinalIgnoreCase)
+                ? Agy
+                : IsValid(type) ? type!.ToLowerInvariant() : Claude;
 }

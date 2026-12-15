@@ -1,0 +1,2 @@
+{"event":"init","init":{"cwd":"/work","permission_mode":"plan"}}
+{"event":"result","result":{"conversation_id":"conversation-redacted","status":"INTERRUPTED","response":"","usage":{"input_tokens":0,"output_tokens":0,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":0}}}

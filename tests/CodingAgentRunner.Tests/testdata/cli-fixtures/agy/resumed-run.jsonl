@@ -1,0 +1,3 @@
+{"event":"init","conversation_id":"conversation-redacted","init":{"cwd":"/work","permission_mode":"auto","model":"gemini-4-argon-low"}}
+{"event":"step_update","conversation_id":"conversation-redacted","step_update":{"step_index":3,"state":"DONE","step_type":"checkpoint","plan":[{"title":"Read the file","status":"completed"},{"title":"Summarize","status":"in_progress"}]}}
+{"event":"result","result":{"conversation_id":"conversation-redacted","status":"SUCCESS","response":"Done.","usage":{"input_tokens":8000,"output_tokens":2,"thinking_tokens":0,"cache_read_tokens":170,"total_tokens":8002}}}

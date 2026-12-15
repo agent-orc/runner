@@ -103,3 +103,25 @@ stream is what the watchdog, the metrics recorder, and any renderer consume.
 This model presupposes a **structured wire protocol** — NDJSON / JSON frames on
 stdout. A CLI that is PTY/TUI-only, with no machine-readable output to adapt, does
 not fit it; that is the one shape CodingAgentRunner deliberately does not cover.
+
+## agy print-mode frames
+
+`AgyEventAdapter.Parse` maps `init` to `SessionInitializing`. The first
+stdout frame with a nonempty `conversation_id` also emits `SessionStarted`
+with that id and any metadata already reported by `init`. Use that id as
+`CliRunRequest.ResumeSessionId` on a later run. A result can be the first
+frame to carry the id.
+
+An acknowledged user input emits `TurnStarted`. Agent response text deltas emit
+`OutputDelta`. Tool steps emit `ToolStarted` in `ACTIVE` and `ToolCompleted`
+in `DONE`. Checkpoints emit `PlanUpdated` when they carry a plan and a
+`Diagnostic` otherwise.
+
+A `SUCCESS` result emits `TurnCompleted` with reported token counts under
+`input`, `output`, `reasoning`, `cache_read`, and `total` in its usage summary.
+`ERROR` and `INVALID` emit `TurnFailed`. `CANCELED` and `INTERRUPTED` emit
+`Interrupt` with `InterruptReason.TurnInterrupted`. Unrecognized lines,
+including results with `WAITING` or `RUNNING` status, emit `Unknown`.
+
+A soft-denied tool notice on stderr emits a warning `Diagnostic` with code
+`permission-soft-denied`. A later `SUCCESS` still completes the turn.
