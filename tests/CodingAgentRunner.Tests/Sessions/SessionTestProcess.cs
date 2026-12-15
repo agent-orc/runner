@@ -4,19 +4,22 @@ using System.Text;
 using System.Threading.Channels;
 using CodingAgentRunner.Abstractions;
 using CodingAgentRunner.Attachments;
+using CodingAgentRunner.Model;
 using CodingAgentRunner.Sessions;
 
 namespace CodingAgentRunner.Tests.Sessions;
 
-internal sealed class CodexSessionTestProcess(IAttachmentResolver? attachments = null) : ICliProcessSpawner, IDisposable
+internal sealed class SessionTestProcess(IAttachmentResolver? attachments = null,
+    string cliType = CliTypes.Codex, string version = "0.99.0") : ICliProcessSpawner, IDisposable
 {
-    public string Root { get; } = Directory.CreateTempSubdirectory("car-codex-session-").FullName;
+    public string Root { get; } = Directory.CreateTempSubdirectory("car-test-session-").FullName;
     public Channel<Child> Launches { get; } = Channel.CreateUnbounded<Child>();
 
     public Task<ICliSession> OpenAsync(CancellationToken ct, string? resume = null, TimeSpan? idle = null, string? model = null) =>
-        new CliRunner(new CliOptions { CodexPath = "codex", Spawner = this, AttachmentResolver = attachments }).OpenSessionAsync(new CliSessionRequest
+        new CliRunner(new CliOptions { CodexPath = "codex", AntigravityPath = "agy", Spawner = this,
+            AttachmentResolver = attachments }).OpenSessionAsync(new CliSessionRequest
         {
-            CliType = "codex",
+            CliType = cliType,
             WorkingDirectory = Root,
             ResumeSessionId = resume,
             IdleTimeout = idle ?? TimeSpan.FromMinutes(15),
@@ -26,11 +29,11 @@ internal sealed class CodexSessionTestProcess(IAttachmentResolver? attachments =
     public CliSpawn Spawn(ProcessStartInfo startInfo)
     {
         if (startInfo.ArgumentList.SequenceEqual(["--version"]))
-            return SpawnVersion(startInfo, "0.99.0");
+            return SpawnVersion(startInfo, version, cliType == CliTypes.Codex ? "codex-cli" : "agy");
 
-        Assert.Equal("app-server", startInfo.ArgumentList[0]);
+        Assert.Equal(cliType == CliTypes.Codex ? "app-server" : "acp", startInfo.ArgumentList[0]);
         Assert.True(startInfo.RedirectStandardInput);
-        var name = "car-codex-test-" + Guid.NewGuid().ToString("N");
+        var name = "car-session-test-" + Guid.NewGuid().ToString("N");
         var remote = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
         var local = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
         var connected = remote.WaitForConnectionAsync();
@@ -56,7 +59,7 @@ internal sealed class CodexSessionTestProcess(IAttachmentResolver? attachments =
         return new CliSpawn(process, local, new StreamReader(local), new StreamReader(Stream.Null));
     }
 
-    internal static CliSpawn SpawnVersion(ProcessStartInfo startInfo, string version)
+    internal static CliSpawn SpawnVersion(ProcessStartInfo startInfo, string version, string binary = "codex-cli")
     {
         startInfo.ArgumentList.Clear();
         if (OperatingSystem.IsWindows())
@@ -70,7 +73,7 @@ internal sealed class CodexSessionTestProcess(IAttachmentResolver? attachments =
             startInfo.FileName = "/bin/sh";
             startInfo.ArgumentList.Add("-c");
         }
-        startInfo.ArgumentList.Add($"echo codex-cli {version}");
+        startInfo.ArgumentList.Add($"echo {binary} {version}");
         return CliProcessSpawner.Default.Spawn(startInfo);
     }
 

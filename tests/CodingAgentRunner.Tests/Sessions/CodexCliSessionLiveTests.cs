@@ -144,7 +144,7 @@ public sealed class SignedInCodexFactAttribute : FactAttribute
     private static string? CheckSignIn()
     {
         var probe = new CliRunner().Codex.TestCliPath();
-        if (!probe.Available || probe.Version is null || !CodexCliSession.SupportsAppServer(CodexCliModelDiscovery.ParseVersion(probe.Version)))
+        if (!probe.Available || probe.Version is null || !CodexCliSession.SupportsAppServer(CliModelDiscoveryProcess.ParseVersion(probe.Version)))
             return "Codex CLI 0.99.0 or newer is required.";
 
         try

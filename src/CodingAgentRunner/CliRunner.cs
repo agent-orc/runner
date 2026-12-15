@@ -112,6 +112,7 @@ public sealed class CliRunner
         {
             CliTypes.Claude => OpenClaudeSessionAsync(engine, request, ct),
             CliTypes.Codex => OpenCodexSessionAsync(engine, request, ct),
+            CliTypes.Antigravity => OpenAntigravitySessionAsync(engine, request, ct),
             _ => Task.FromResult<ICliSession>(new OneShotCliSession(engine, request)),
         };
     }
@@ -126,12 +127,21 @@ public sealed class CliRunner
 
     private async Task<ICliSession> OpenCodexSessionAsync(CliRunEngine engine, CliSessionRequest request, CancellationToken ct)
     {
-        var version = await CodexCliModelDiscovery.ProbeVersionAsync(engine.GetCliPath(), _options, ct, request.WorkingDirectory)
+        var version = await CliModelDiscoveryProcess.ProbeVersionAsync(engine.GetCliPath(), _options, ct, request.WorkingDirectory)
             .ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         return CodexCliSession.SupportsAppServer(version)
             ? new CodexCliSession(engine, request)
             : new OneShotCliSession(engine, request);
+    }
+
+    private async Task<ICliSession> OpenAntigravitySessionAsync(
+        CliRunEngine engine, CliSessionRequest request, CancellationToken ct)
+    {
+        var version = await CliModelDiscoveryProcess.ProbeVersionAsync(engine.GetCliPath(), _options, ct, request.WorkingDirectory)
+            .ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        return new AntigravityCliSession(engine, request, AntigravityCliSession.SupportsSteer(version));
     }
 
     /// <summary>

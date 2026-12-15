@@ -49,7 +49,7 @@ public sealed class AntigravityCliModelDiscovery : ICliModelDiscovery
         {
             var probe = await CliModelDiscoveryProcess.RunAsync(executable, ["--version"], _options, ct).ConfigureAwait(false);
             if (probe.ExitCode == 0)
-                version = CodexCliModelDiscovery.ParseVersion(probe.Stdout);
+                version = CliModelDiscoveryProcess.ParseVersion(probe.Stdout);
             var listed = await CliModelDiscoveryProcess.RunAsync(executable, ["models"], _options, ct).ConfigureAwait(false);
             if (listed.ExitCode == 0)
                 models = ParseModels(listed.Stdout);
@@ -103,7 +103,7 @@ public sealed class CodexCliModelDiscovery : ICliModelDiscovery
     public async Task<CliModelCatalog> DiscoverAsync(CancellationToken ct = default)
     {
         var executable = _options.CodexPath ?? "codex";
-        var version = await ProbeVersionAsync(executable, _options, ct).ConfigureAwait(false);
+        var version = await CliModelDiscoveryProcess.ProbeVersionAsync(executable, _options, ct).ConfigureAwait(false);
 
         try
         {
@@ -227,31 +227,6 @@ public sealed class CodexCliModelDiscovery : ICliModelDiscovery
             .ToList();
     }
 
-    internal static async Task<string?> ProbeVersionAsync(string executable, CliOptions options,
-        CancellationToken cancellationToken, string? workingDirectory = null)
-    {
-        try
-        {
-            var result = await CliModelDiscoveryProcess.RunAsync(
-                executable, ["--version"], options, cancellationToken, workingDirectory).ConfigureAwait(false);
-            if (result.ExitCode != 0) return null;
-            return ParseVersion(string.IsNullOrWhiteSpace(result.Stdout) ? result.Stderr : result.Stdout);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    internal static string? ParseVersion(string value)
-        => Regex.Match(value, @"\b\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?\b").Value is { Length: > 0 } version
-            ? version
-            : null;
-
     private static string? String(JsonElement element, string property)
         => element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String
             ? value.GetString()
@@ -295,7 +270,7 @@ public sealed class ClaudeCliModelDiscovery : ICliModelDiscovery
                 executable, ["--version"], _options, ct).ConfigureAwait(false);
             installed = result.ExitCode == 0;
             if (installed)
-                version = CodexCliModelDiscovery.ParseVersion(
+                version = CliModelDiscoveryProcess.ParseVersion(
                     string.IsNullOrWhiteSpace(result.Stdout) ? result.Stderr : result.Stdout);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -425,6 +400,31 @@ internal sealed record CliModelDiscoveryProcessResult(int ExitCode, string Stdou
 
 internal static class CliModelDiscoveryProcess
 {
+    public static async Task<string?> ProbeVersionAsync(string executable, CliOptions options,
+        CancellationToken ct, string? workingDirectory = null)
+    {
+        try
+        {
+            var result = await RunAsync(executable, ["--version"], options, ct, workingDirectory).ConfigureAwait(false);
+            return result.ExitCode == 0
+                ? ParseVersion(string.IsNullOrWhiteSpace(result.Stdout) ? result.Stderr : result.Stdout)
+                : null;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static string? ParseVersion(string value)
+        => Regex.Match(value, @"\b\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?\b").Value is { Length: > 0 } version
+            ? version
+            : null;
+
     public static async Task<CliModelDiscoveryProcessResult> RunAsync(
         string executable,
         IReadOnlyList<string> argv,

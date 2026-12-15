@@ -1,0 +1,11 @@
+{"cli":"agy","version":"agy 1.5.30","capturedAt":"2026-12-15T00:00:00Z","kind":"synthetic"}
+{"dir":"in","msg":{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"coding-agent-runner","version":"1.0.0"}}}}
+{"dir":"out","msg":{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}}
+{"dir":"in","msg":{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/workspace","mcpServers":[]}}}
+{"dir":"out","msg":{"jsonrpc":"2.0","id":2,"result":{"sessionId":"acp-session"}}}
+{"dir":"in","msg":{"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"acp-session","prompt":[{"type":"text","text":"first"}]}}}
+{"dir":"out","msg":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"acp-session","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"First reply."}}}}}
+{"dir":"out","msg":{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}}
+{"dir":"in","msg":{"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"acp-session","prompt":[{"type":"text","text":"second\n\n---\n\nthird"}]}}}
+{"dir":"out","msg":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"acp-session","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Queued input received."}}}}}
+{"dir":"out","msg":{"jsonrpc":"2.0","id":4,"result":{"stopReason":"end_turn"}}}

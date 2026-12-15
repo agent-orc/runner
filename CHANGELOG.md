@@ -18,6 +18,10 @@ All notable changes to CodingAgentRunner are recorded here. The format follows
 - Codex sessions keep one app-server process on Codex 0.99.0 and newer. Follow-ups
   steer the active turn or start the next one from the queue. Stop interrupts the
   current turn, and a replacement process can resume the same thread.
+- Antigravity sessions keep one `agy acp` process across turns. agy 1.5.31 and
+  newer can steer an active turn. Stop sends `session/cancel`, and a replacement
+  process can load the same conversation. Gemini CLI and agy print sessions
+  deliver follow-ups through the runner's queue.
 
 ### Docs
 

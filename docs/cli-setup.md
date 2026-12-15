@@ -127,7 +127,12 @@ mechanically broken* (the npm-shim heal for a present-but-broken `claude`
 install), and leave *installing and authenticating* to the operator or their
 provisioning script — which the `CliSetupInfo` data is designed to feed.
 
-Antigravity runs the official `agy` binary with the operator’s existing sign-in. Its stdin stream uses `{"event":"user","message":{"content":"..."}}`; closing stdin ends a one-turn run. This input mode activates headless processing without a positional `-p` prompt, so large prompts stay off argv. The runner does not read, copy, or inject credentials. The [vendor FAQ](https://antigravity.google/docs/faq/) says headless `agy -p` is intended for direct scripting and CI, and that wrapping `agy` in third-party coding agents or applications is not supported under consumer plans. This descriptor supports functional tests; routing policy belongs to the host.
+Antigravity runs the official `agy` binary with the operator’s existing sign-in.
+One-shot runs send `{"event":"user","message":{"content":"..."}}` on stdin and
+then close the pipe. Sessions use `agy acp` and keep stdin open across turns.
+Google's December 2026 terms permit headless use and an ACP client around the
+unmodified CLI. Sign-in stays with agy.
+[Interactive sessions](interactive-sessions.md#antigravity-sessions) · [Provider terms](provider-terms.md#google)
 
 The default Antigravity binary locations are `%LOCALAPPDATA%\agy\bin\agy.exe` on Windows and `~/.local/bin/agy` on Linux/macOS. The runner falls back to `agy` on PATH.
 

@@ -264,6 +264,27 @@ internal static class BuiltInDescriptors
         };
     }
 
+    internal static LaunchSpec BuildAntigravityAcpLaunch(CliLaunchContext ctx)
+    {
+        var request = ctx.Request;
+        var argv = new List<string> { "acp" };
+        argv.AddRange(CliPermissionModes.Normalize(request.PermissionMode) switch
+        {
+            CliPermissionModes.Yolo => ["--dangerously-skip-permissions"],
+            CliPermissionModes.ReadOnly => ["--sandbox"],
+            _ => Array.Empty<string>(),
+        });
+        foreach (var directory in request.AdditionalWorkingDirectories ?? [])
+            argv.AddRange(["--add-dir", directory]);
+        return new LaunchSpec
+        {
+            Executable = SafeResolve(ctx.CliPath),
+            Argv = argv,
+            WorkingDirectory = request.WorkingDirectory,
+            EnvironmentOverrides = new Dictionary<string, string> { ["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true" },
+        };
+    }
+
     // ── agy print mode ──────────────────────────────────────────────────
 
     public static readonly CliDescriptor Agy = new()

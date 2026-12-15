@@ -285,6 +285,13 @@ internal sealed class CliRunEngine : ICliDriver
         return SpawnChild(PrepareStartInfo(request, launch, request.CleanContextLease, redirectStdin: true));
     }
 
+    internal ChildHandle SpawnAntigravityAcp(CliRunRequest request)
+    {
+        var launch = BuiltInDescriptors.BuildAntigravityAcpLaunch(
+            new CliLaunchContext(request, GetCliPath(), null, null, Logger));
+        return SpawnChild(PrepareStartInfo(request, launch, request.CleanContextLease, redirectStdin: true));
+    }
+
     internal async Task ReleaseSessionChildAsync(ChildHandle child, RunStopReason reason)
     {
         try

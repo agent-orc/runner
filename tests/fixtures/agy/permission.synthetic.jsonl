@@ -1,0 +1,14 @@
+{"cli":"agy","version":"agy 1.5.31","capturedAt":"2026-12-15T00:00:00Z","kind":"synthetic"}
+{"dir":"in","msg":{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"coding-agent-runner","version":"1.0.0"}}}}
+{"dir":"out","msg":{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}}
+{"dir":"in","msg":{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/workspace","mcpServers":[]}}}
+{"dir":"out","msg":{"jsonrpc":"2.0","id":2,"result":{"sessionId":"acp-session"}}}
+{"dir":"in","msg":{"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"acp-session","prompt":[{"type":"text","text":"Run sleep 5."}]}}}
+{"dir":"out","msg":{"jsonrpc":"2.0","id":"foreign","method":"session/request_permission","params":{"sessionId":"other-session","toolCall":{"toolCallId":"tool-1","title":"Run sleep","kind":"execute","rawInput":{"command":"sleep 5"}},"options":[{"optionId":"always","name":"Allow always","kind":"allow_always"},{"optionId":"once","name":"Allow once","kind":"allow_once"},{"optionId":"deny-always","name":"Reject always","kind":"reject_always"},{"optionId":"deny","name":"Reject once","kind":"reject_once"}]}}}
+{"dir":"in","msg":{"jsonrpc":"2.0","id":"foreign","result":{"outcome":{"outcome":"cancelled"}}}}
+{"dir":"out","msg":{"jsonrpc":"2.0","id":77,"method":"fs/read_text_file","params":{"sessionId":"acp-session","path":"/workspace/example.txt"}}}
+{"dir":"in","msg":{"jsonrpc":"2.0","id":77,"error":{"code":-32601,"message":"Unsupported ACP client method."}}}
+{"dir":"out","msg":{"jsonrpc":"2.0","id":"permission-1","method":"session/request_permission","params":{"sessionId":"acp-session","toolCall":{"toolCallId":"tool-1","title":"Run sleep","kind":"execute","rawInput":{"command":"sleep 5"}},"options":[{"optionId":"always","name":"Allow always","kind":"allow_always"},{"optionId":"once","name":"Allow once","kind":"allow_once"},{"optionId":"deny-always","name":"Reject always","kind":"reject_always"},{"optionId":"deny","name":"Reject once","kind":"reject_once"}]}}}
+{"dir":"in","msg":{"jsonrpc":"2.0","id":"permission-1","result":{"outcome":{"outcome":"selected","optionId":"deny"}}}}
+{"dir":"out","msg":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"acp-session","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Done."}}}}}
+{"dir":"out","msg":{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}}

@@ -257,12 +257,12 @@ public sealed class CliSessionTests
     [Theory]
     [InlineData(CliTypes.Codex, true)]
     [InlineData(CliTypes.Gemini, false)]
-    [InlineData(CliTypes.Antigravity, true)]
     [InlineData(CliTypes.Agy, true)]
     public async Task OtherDescriptorsUseTheOneShotFallback(string type, bool resume)
     {
         using var cli = new ScriptedCli();
         await using var session = await cli.OpenAsync(type: type);
+        Assert.IsType<OneShotCliSession>(session);
         Assert.Equal(new CliSessionCapabilities(false, SteerPoint.Unknown, false, true, resume),
             session.Capabilities);
         Assert.Empty(cli.Launches);
@@ -405,7 +405,7 @@ public sealed class CliSessionTests
         public CliSpawn Spawn(ProcessStartInfo startInfo)
         {
             if (startInfo.ArgumentList.SequenceEqual(["--version"]))
-                return CodexSessionTestProcess.SpawnVersion(startInfo, "0.98.0");
+                return SessionTestProcess.SpawnVersion(startInfo, "0.98.0");
 
             var index = Interlocked.Increment(ref _spawnCount);
             var step = _steps[index - 1];

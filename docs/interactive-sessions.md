@@ -7,7 +7,7 @@ taggingStatus: tagged
 
 CAR-30 implements the runner API and the one-process-per-turn fallback. CAR-31
 implements Claude Code sessions over stream-json. CAR-32 adds Codex sessions
-over app-server. CAR-33 covers the remaining providers. CAC-33 covers the composer in coding-agent-chat.
+over app-server. CAR-33 adds Antigravity sessions over ACP. CAC-33 covers the composer in coding-agent-chat.
 
 ## Goal
 
@@ -38,12 +38,13 @@ delivered.
 
 ## What each CLI offers (checked 15 December 2026)
 
-| CLI | Native steer | Native queue | Interrupt | Minimum version |
+| CLI | Native steer | Queue delivery | Interrupt | Minimum version |
 |---|---|---|---|---|
 | Claude Code | stream-json user message with `priority: "next"` (default): read after the running tool calls, same turn | `priority: "later"`: new turn after this one | `interrupt` control request; receipts list still-queued ids | `next`/`later`: current; `now` with human origin 2.1.286; interrupt receipts 2.1.205 |
-| Codex | `codex app-server` method `turn/steer` `{threadId, input, expectedTurnId}` | none; the client sends `turn/start` after `turn/completed` | `turn/interrupt` `{threadId, turnId}` | 0.99.0 (11 Feb 2026) |
-| Antigravity | `agy acp`: a second `session/prompt` while a turn runs steers it | none over ACP; the TUI setting `queuedMessages` is not exposed | `session/cancel` | 1.5.0; use 1.5.31 or newer (fix for hanging steered prompts) |
-| Gemini CLI | none: over ACP a second `session/prompt` aborts the first | none | `session/cancel` | n/a |
+| Codex | `codex app-server` method `turn/steer` `{threadId, input, expectedTurnId}` | Runner queue. The client sends `turn/start` after `turn/completed`. | `turn/interrupt` `{threadId, turnId}` | 0.99.0 (11 Feb 2026) |
+| Antigravity (`antigravity`) | A second `session/prompt` over `agy acp`. Runner replay verified with synthetic ACP v1 frames. | Runner queue | `session/cancel` | Runner enables steer at 1.5.31 (fix for hanging steered prompts) |
+| Antigravity print mode (`agy`) | Queue only | Runner queue | Stop the print process | n/a |
+| Gemini CLI (`gemini`) | Queue only | Runner queue | Stop the Gemini process | n/a |
 
 Details and sources:
 
@@ -257,9 +258,70 @@ requested marker, `CARSTEER`, and both inputs shared one turn ID. In that run
 Codex accepted the input during the tool call and applied it at the next model
 call. [Recorded transcript](../tests/fixtures/codex/steer.recorded.jsonl)
 
+### Antigravity sessions
+
+`OpenSessionAsync` with `CliTypes.Antigravity` probes `agy --version` using
+`CliOptions.AntigravityPath`. The first input starts one `agy acp` process and
+negotiates ACP v1 with empty client capabilities. The session advertises
+`SteerPoint=Unknown`, `NativeQueue=false`, `Interrupt=true`, and `Resume=true`.
+`Steer=true` requires agy 1.5.31 or newer. An older or unknown version uses
+the same ACP session and queues steer requests during a turn with
+`steer-unsupported`. Steer while idle starts a turn with `Queued` and
+`no-active-turn`. [ACP initialization](https://agentclientprotocol.com/protocol/v1/initialization)
+
+The runner uses `session/new` to open a conversation. `SessionStarted.SessionId`
+contains the opaque provider ID. When a child exits, its active turn fails and
+the runner reports unconfirmed follow-ups with their text. The next explicit
+turn opens another child and loads the same ID with `session/load`. A new
+session can also load an ID via `ResumeSessionId`. Loading requires the agent
+to advertise `loadSession` and have access to the saved conversation. The
+runner consumes the history replay during setup before enabling turn events.
+[ACP session setup](https://agentclientprotocol.com/protocol/v1/session-setup)
+
+`Queue` joins waiting messages in submission order with `\n\n---\n\n`
+and sends them after the current turn. `Steer` sends another `session/prompt`
+for the same provider ID while the first is outstanding. Each request has its
+own JSON-RPC ID. The runner waits for both replies before ending the logical
+turn. A steer reply with a recognized stop reason other than `cancelled`
+confirms delivery, and its stop reason governs the outcome if the original
+prompt has already finished or was superseded. A steer rejected before
+dispatch can join the queue in its original position. A cancelled steer or a lost reply preserves the text in
+`FollowUpDropped` when delivery could not be confirmed. The runner sends one
+steer request at a time. Follow-ups still waiting when the steer window closes
+go through the queue. A malformed prompt reply fails the turn and closes the
+child so the next explicit turn can load the conversation on a fresh connection.
+[Antigravity ACP guide](https://antigravity.google/docs/ide/extensions/acp#work-with-the-agent)
+
+The replays cover an original reply of `cancelled` or `end_turn`, and replies
+arriving in either order. These are synthetic ACP v1 cases. The sequence and
+stop reason emitted by signed-in agy still need a live capture. With
+agy 1.5.31 or newer installed and signed in, run
+`python3 scripts/capture-agy-session.py` from the repository root to record the
+two replies. [Fixture contract](../tests/fixtures/agy/README.md)
+
+Stop sends the `session/cancel` notification and waits for the outstanding
+prompt replies. A responsive child stays open for subsequent turns. If
+cancellation does not settle within the stop timeout, the runner closes the
+child. Disposal and idle expiry also close the child. Agent text, tool calls
+and plans stream as existing run events.
+[ACP prompt lifecycle](https://agentclientprotocol.com/protocol/v1/prompt-turn)
+
+The first input sets the model and effort through agy's advertised ACP config
+options. Workspace-write selects `accept-edits`; read-only selects `plan`
+and requests the terminal sandbox. YOLO is the default and allows permission
+requests once. Other modes apply agy's policy first. For any remaining request,
+the runner emits `ApprovalRequested` and selects the agent's one-time
+rejection option when offered. Requests with malformed permission options or
+duplicate option IDs receive the ACP `cancelled` outcome, as do pending
+requests at cancellation. Use agy to sign in before opening a conversation. Later
+turns can omit launch options to inherit them or repeat the originals. Changes
+to those options throw `InvalidOperationException`. Each message has its own
+attachments, which the runner includes as resolved local paths in the prompt.
+[Antigravity ACP options and permissions](https://antigravity.google/docs/ide/extensions/acp#models-thinking-level-and-modes)
+
 ### One-shot fallback
 
-Gemini, the Antigravity descriptors, and older Codex versions use the fallback. It advertises `Steer=false`,
+Gemini, agy print mode (`CliTypes.Agy`), and older Codex versions use the fallback. It advertises `Steer=false`,
 `SteerPoint=Unknown`, `NativeQueue=false`, and `Interrupt=true`. `Resume` comes
 from the descriptor. A follow-up accepted with an active turn returns `Queued`.
 When idle, it starts a turn immediately and returns `NewTurn`, or `Queued` with
@@ -294,12 +356,12 @@ Rules:
 
 1. Order is kept. Queued follow-ups go out in the order they arrived.
 2. The session drains follow-ups automatically. Claude can drain its native
-   queue. Codex and the one-shot fallback join waiting messages with separators.
+   queue. Codex, Antigravity ACP and the one-shot fallback join waiting messages with separators.
 3. `Steer` falls back to `Queue` when the CLI cannot steer or no turn is active;
    the receipt names the reason (`steer-unsupported`, `no-active-turn`).
 4. Idle sessions stay open for 15 minutes by default. Resume uses the provider
-   conversation ID through Claude `--resume`, Codex `thread/resume`, or the
-   provider's corresponding operation.
+   conversation ID through Claude `--resume`, Codex `thread/resume`, Antigravity
+   ACP `session/load`, or the provider's corresponding operation.
 5. The one-shot `CliRunner` API stays unchanged for callers that do not need
    sessions.
 
@@ -330,5 +392,6 @@ Rules:
 - Claude: retest raw-stdin `priority` with a signed-in CLI and confirm the
   minimum version.
 - Codex: fleet sign-in configuration (see [provider terms](provider-terms.md)).
-- Antigravity: how the first `session/prompt` resolves when a second one steers.
+- Antigravity: capture the first and second `session/prompt` replies with a
+  signed-in agy 1.5.31 or newer.
 - Gemini CLI: steering over ACP is not available; revisit when ACP v2 ships.

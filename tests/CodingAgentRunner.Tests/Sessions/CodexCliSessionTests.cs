@@ -45,7 +45,7 @@ public sealed class CodexCliSessionTests
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var ct = deadline.Token;
-        using var cli = new CodexSessionTestProcess();
+        using var cli = new SessionTestProcess();
         await using var session = await cli.OpenAsync(ct);
         Assert.Equal(new CliSessionCapabilities(true, SteerPoint.ModelCall, false, true, true), session.Capabilities);
         await using var events = new SessionEvents(session, ct);
@@ -78,7 +78,7 @@ public sealed class CodexCliSessionTests
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var ct = deadline.Token;
-        using var cli = new CodexSessionTestProcess();
+        using var cli = new SessionTestProcess();
         await using var session = await cli.OpenAsync(ct, model: " gpt-6.1-terra ");
         await using var events = new SessionEvents(session, ct);
         var transcript = new Transcript("queue.synthetic", cli.Root);
@@ -115,7 +115,7 @@ public sealed class CodexCliSessionTests
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var ct = deadline.Token;
-        using var cli = new CodexSessionTestProcess();
+        using var cli = new SessionTestProcess();
         await using var session = await cli.OpenAsync(ct);
         await using var events = new SessionEvents(session, ct);
         var transcript = new Transcript("steer-after-end.synthetic", cli.Root);
@@ -146,7 +146,7 @@ public sealed class CodexCliSessionTests
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var ct = deadline.Token;
-        using var cli = new CodexSessionTestProcess();
+        using var cli = new SessionTestProcess();
         await using var session = await cli.OpenAsync(ct);
         await using var events = new SessionEvents(session, ct);
         var transcript = new Transcript("steer-rejected.synthetic", cli.Root);
@@ -177,7 +177,7 @@ public sealed class CodexCliSessionTests
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var ct = deadline.Token;
-        using var cli = new CodexSessionTestProcess();
+        using var cli = new SessionTestProcess();
         await using var session = await cli.OpenAsync(ct);
         await using var events = new SessionEvents(session, ct);
         var transcript = new Transcript("interrupt.synthetic", cli.Root);
@@ -212,7 +212,7 @@ public sealed class CodexCliSessionTests
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var ct = deadline.Token;
-        using var cli = new CodexSessionTestProcess();
+        using var cli = new SessionTestProcess();
         await using var session = await cli.OpenAsync(ct);
         await using var events = new SessionEvents(session, ct);
         var transcript = new Transcript("resume-after-exit.synthetic", cli.Root);
@@ -242,7 +242,7 @@ public sealed class CodexCliSessionTests
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var ct = deadline.Token;
-        using var cli = new CodexSessionTestProcess();
+        using var cli = new SessionTestProcess();
         await using var original = await cli.OpenAsync(ct, idle: TimeSpan.FromSeconds(2));
         await using var events = new SessionEvents(original, ct);
         var first = new Transcript("queue.synthetic", cli.Root);
@@ -266,7 +266,7 @@ public sealed class CodexCliSessionTests
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var ct = deadline.Token;
-        using var cli = new CodexSessionTestProcess();
+        using var cli = new SessionTestProcess();
         await using var session = await cli.OpenAsync(ct);
         var invalid = await session.StartTurnAsync(new CliTurnInput("invalid")
         {
@@ -288,7 +288,7 @@ public sealed class CodexCliSessionTests
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var ct = deadline.Token;
         var resolver = new InterruptedAttachmentResolver(ct);
-        using var cli = new CodexSessionTestProcess(resolver);
+        using var cli = new SessionTestProcess(resolver);
         await using var session = await cli.OpenAsync(ct);
         await using var events = new SessionEvents(session, ct);
         var transcript = new Transcript("queue.synthetic", cli.Root);
@@ -322,7 +322,7 @@ public sealed class CodexCliSessionTests
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var ct = deadline.Token;
-        using var cli = new CodexSessionTestProcess();
+        using var cli = new SessionTestProcess();
         await using var session = await cli.OpenAsync(ct);
         await using var events = new SessionEvents(session, ct);
         var transcript = new Transcript("queue.synthetic", cli.Root);
@@ -354,7 +354,7 @@ public sealed class CodexCliSessionTests
         const string requested = "00000000-0000-4000-8000-000000000032";
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var ct = deadline.Token;
-        using var cli = new CodexSessionTestProcess();
+        using var cli = new SessionTestProcess();
         await using var session = await cli.OpenAsync(ct, resume: requested);
         await using var events = new SessionEvents(session, ct);
         var transcript = new Transcript("resume-after-exit.synthetic", cli.Root);
@@ -490,7 +490,7 @@ public sealed class CodexCliSessionTests
             _frames.Add(frame);
         }
 
-        public async Task PlayAsync(CodexSessionTestProcess.Child child, int start, int end, CancellationToken ct)
+        public async Task PlayAsync(SessionTestProcess.Child child, int start, int end, CancellationToken ct)
         {
             foreach (var frame in _frames.GetRange(start, end - start))
             {

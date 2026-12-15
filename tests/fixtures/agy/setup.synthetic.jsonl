@@ -1,0 +1,14 @@
+{"cli":"agy","version":"agy 1.5.31","capturedAt":"2026-12-15T00:00:00Z","kind":"synthetic"}
+{"dir":"in","msg":{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"coding-agent-runner","version":"1.0.0"}}}}
+{"dir":"out","msg":{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}}
+{"dir":"in","msg":{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/workspace","mcpServers":[]}}}
+{"dir":"out","msg":{"jsonrpc":"2.0","id":2,"result":{"sessionId":"acp-session","configOptions":[{"id":"model","name":"model","type":"select","currentValue":"default-model","options":[{"group":"active","name":"Active","options":[{"value":"default-model","name":"Default"},{"value":"test-model","name":"Test model"}]}]},{"id":"thought_level","name":"thought_level","type":"select","currentValue":"low","options":[{"value":"low","name":"Low"},{"value":"xhigh","name":"Extra"}]}],"modes":{"currentModeId":"default","availableModes":[{"id":"default","name":"Default"},{"id":"plan","name":"Plan"}]}}}}
+{"dir":"in","msg":{"jsonrpc":"2.0","id":3,"method":"session/set_config_option","params":{"sessionId":"acp-session","configId":"model","value":"test-model"}}}
+{"dir":"out","msg":{"jsonrpc":"2.0","id":3,"result":{"configOptions":[{"id":"model","name":"model","type":"select","currentValue":"test-model","options":[{"group":"active","name":"Active","options":[{"value":"default-model","name":"Default"},{"value":"test-model","name":"Test model"}]}]},{"id":"thought_level","name":"thought_level","type":"select","currentValue":"low","options":[{"value":"low","name":"Low"},{"value":"xhigh","name":"Extra"}]}]}}}
+{"dir":"in","msg":{"jsonrpc":"2.0","id":4,"method":"session/set_config_option","params":{"sessionId":"acp-session","configId":"thought_level","value":"xhigh"}}}
+{"dir":"out","msg":{"jsonrpc":"2.0","id":4,"result":{"configOptions":[{"id":"model","name":"model","type":"select","currentValue":"test-model","options":[{"group":"active","name":"Active","options":[{"value":"default-model","name":"Default"},{"value":"test-model","name":"Test model"}]}]},{"id":"thought_level","name":"thought_level","type":"select","currentValue":"xhigh","options":[{"value":"low","name":"Low"},{"value":"xhigh","name":"Extra"}]}]}}}
+{"dir":"in","msg":{"jsonrpc":"2.0","id":5,"method":"session/set_mode","params":{"sessionId":"acp-session","modeId":"plan"}}}
+{"dir":"out","msg":{"jsonrpc":"2.0","id":5,"result":{}}}
+{"dir":"in","msg":{"jsonrpc":"2.0","id":6,"method":"session/prompt","params":{"sessionId":"acp-session","prompt":[{"type":"text","text":"first"}]}}}
+{"dir":"out","msg":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"acp-session","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"First reply."}}}}}
+{"dir":"out","msg":{"jsonrpc":"2.0","id":6,"result":{"stopReason":"end_turn"}}}
