@@ -210,17 +210,14 @@ internal static class WindowsHandleScrubSpawner
                 ThrowLastError("ResumeThread");
             CloseHandle(pi.hThread);
             pi.hThread = IntPtr.Zero;
-            var rawHandle = pi.hProcess;
             var rawPid = (int)pi.dwProcessId;
-            Action killTree = () =>
-            {
-                try { TerminateProcessTree(rawPid, logger); }
-                catch (Exception ex) { logger?.LogDebug(ex, "WindowsHandleScrubSpawner: best-effort kill failed"); }
-                finally { CloseHandle(rawHandle); }
-            };
-
-            var result = new Result(managed, stdinStream, stdoutStream, stderrStream, killTree);
-            success = true; // the process handle is now owned by killTree
+            // The managed Process owns its own handle. Release CreateProcessW's
+            // handle on natural exit paths as well as on explicit stops.
+            CloseHandle(pi.hProcess);
+            pi.hProcess = IntPtr.Zero;
+            var result = new Result(managed, stdinStream, stdoutStream, stderrStream,
+                () => TerminateProcessTree(rawPid, logger));
+            success = true;
             return result;
         }
         finally
@@ -243,7 +240,7 @@ internal static class WindowsHandleScrubSpawner
                 stdoutStream?.Dispose();
                 stderrStream?.Dispose();
                 // Spawn failed partway. Close every kernel handle we created that was
-                // not transferred to a FileStream / killTree (those were zeroed above).
+                // still owned here (handles transferred to streams were zeroed above).
                 foreach (var h in new[] { stdoutRead, stdoutWrite, stderrRead, stderrWrite, stdinRead, stdinWrite, nullHandle, pi.hProcess, pi.hThread })
                     if (h != IntPtr.Zero && h != INVALID_HANDLE_VALUE) CloseHandle(h);
             }

@@ -6,6 +6,12 @@ All notable changes to CodingAgentRunner are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `CliRunner.OpenSessionAsync` opens a session with ordered follow-ups, automatic
+  queue draining, interrupt and resume support, and events that preserve the text
+  of undelivered messages. Built-in descriptors use one process per turn.
+
 ### Docs
 
 - Documented the [interactive session concept](docs/interactive-sessions.md) and [provider terms research](docs/provider-terms.md).

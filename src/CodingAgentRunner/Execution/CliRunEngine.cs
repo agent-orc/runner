@@ -109,8 +109,13 @@ internal sealed class CliRunEngine : ICliDriver
     /// <inheritdoc />
     public event Action<string, CliRunEvent>? OnRunEvent;
 
-    private void RaiseRunEvent(string runId, CliRunEvent evt)
+    private void RaiseRunEvent(string runId, CliRunEvent evt, SessionProcessRun? session = null)
     {
+        if (session is not null)
+        {
+            session.Observe(evt);
+            return;
+        }
         try { OnRunEvent?.Invoke(runId, evt); }
         catch (Exception ex) { Logger.LogWarning(ex, "OnRunEvent subscriber threw for {RunId}", runId); }
     }
@@ -234,7 +239,22 @@ internal sealed class CliRunEngine : ICliDriver
     // ── Start ───────────────────────────────────────────────────────────
 
     /// <inheritdoc />
-    public async Task<(CliRunInfo? Run, string? Error)> StartAsync(CliRunRequest request, CancellationToken ct = default)
+    public Task<(CliRunInfo? Run, string? Error)> StartAsync(CliRunRequest request, CancellationToken ct = default)
+        => StartCoreAsync(request, ct);
+
+    internal async Task<CliRunEvent.RunEnded> RunSessionProcessAsync(
+        CliRunRequest request, bool keepStdinOpen, Action<CliRunEvent> publish,
+        Func<RunStopReason> stopReason, CancellationToken ct)
+    {
+        var session = new SessionProcessRun(keepStdinOpen, publish, stopReason);
+        var (_, error) = await StartCoreAsync(request, ct, session).ConfigureAwait(false);
+        if (error is not null)
+            return new CliRunEvent.RunEnded(RunOutcome.Failed, error, null, 0) { RunId = request.RunId };
+        return await session.Completion.Task.ConfigureAwait(false);
+    }
+
+    private async Task<(CliRunInfo? Run, string? Error)> StartCoreAsync(
+        CliRunRequest request, CancellationToken ct, SessionProcessRun? session = null)
     {
         ArgumentNullException.ThrowIfNull(request);
 
@@ -270,6 +290,7 @@ internal sealed class CliRunEngine : ICliDriver
             return (null, attachmentError);
 
         var launchRequest = preparedAttachments!.Request;
+        var sessionLogDir = session is null ? null : LogPaths.GetRunLogDirectory(request.RunId);
 
         // Cheap-subagent delegation is run configuration, not an API: the runner puts
         // the agent definitions where the CLI looks for them and tells the prompt they
@@ -298,6 +319,22 @@ internal sealed class CliRunEngine : ICliDriver
             }
         }
 
+        try
+        {
+            return await LaunchAsync(request, launchRequest, preparedAttachments.Files, subagents,
+                sessionLogDir, session, ct).ConfigureAwait(false);
+        }
+        catch when (session is not null)
+        {
+            subagents?.Dispose();
+            throw;
+        }
+    }
+
+    private async Task<(CliRunInfo? Run, string? Error)> LaunchAsync(
+        CliRunRequest request, CliRunRequest launchRequest, IReadOnlyList<ResolvedAttachment> attachments,
+        SubagentMaterialization? subagents, string? sessionLogDir, SessionProcessRun? session, CancellationToken ct)
+    {
         var health = await EnsureHealthyAsync(ct).ConfigureAwait(false);
         if (!health.IsHealthy)
         {
@@ -311,7 +348,7 @@ internal sealed class CliRunEngine : ICliDriver
 
         var launch = _descriptor.BuildLaunch(new CliLaunchContext(launchRequest, _descriptor.GetCliPath(Options), model, thinking, Logger)
         {
-            Attachments = preparedAttachments.Files,
+            Attachments = attachments,
             ClaudePromptTransport = Options.ClaudePromptTransport,
             LaunchExtensions = request.LaunchExtensions ?? [],
         });
@@ -328,7 +365,7 @@ internal sealed class CliRunEngine : ICliDriver
         foreach (var a in launch.Argv) psi.ArgumentList.Add(a);
 
         var stdinPayload = launch.StdinPayload;
-        psi.RedirectStandardInput = !string.IsNullOrEmpty(stdinPayload);
+        psi.RedirectStandardInput = session?.KeepStdinOpen == true || !string.IsNullOrEmpty(stdinPayload);
 
         EnvironmentHardening.Apply(psi, Options.Hardening, Options.EnvironmentOverrides);
         if (request.ExtraEnvironment is not null)
@@ -350,27 +387,60 @@ internal sealed class CliRunEngine : ICliDriver
 
         AgentGitCommandGuard.Apply(psi, Options.GitGuard, Options.AllowAgentGitMutation, Logger);
 
-        ChildHandle child;
+        ChildHandle? child = null;
         try
         {
+            if (session is not null)
+                ct.ThrowIfCancellationRequested();
             child = await SpawnChildAsync(psi).ConfigureAwait(false);
+            if (session is not null && psi.RedirectStandardInput && ReferenceEquals(child.Stdin, Stream.Null))
+                throw new IOException("The CLI process has no stdin pipe.");
             if (!string.IsNullOrEmpty(stdinPayload))
             {
+                using var cancelWrite = session is null ? default
+                    : ct.Register(() => StopSessionChild(child, session.StopReason()));
                 try
                 {
                     var bytes = Encoding.UTF8.GetBytes(stdinPayload);
                     await child.Stdin.WriteAsync(bytes, ct).ConfigureAwait(false);
                     await child.Stdin.FlushAsync(ct).ConfigureAwait(false);
                 }
-                catch (Exception ex) { Logger.LogWarning(ex, "Failed to write stdin payload for {Cli} {RunId}", CliType, request.RunId); }
-                finally { try { child.Stdin.Close(); } catch { } }
+                catch (Exception ex) when (session is null)
+                {
+                    Logger.LogWarning(ex, "Failed to write stdin payload for {Cli} {RunId}", CliType, request.RunId);
+                }
+                finally
+                {
+                    if (session?.KeepStdinOpen != true)
+                    {
+                        try { child.Stdin.Close(); } catch { }
+                    }
+                }
             }
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Failed to start {Cli} CLI for {RunId}", CliType, request.RunId);
-            cleanContext?.Dispose();
-            subagents?.Dispose();
+            if (session is null)
+                Logger.LogError(ex, "Failed to start {Cli} CLI for {RunId}", CliType, request.RunId);
+            try
+            {
+                if (session is not null && child is not null)
+                {
+                    StopSessionChild(child, session.StopReason());
+                    try { await AwaitSessionExitAsync(child.Process).ConfigureAwait(false); }
+                    finally { DisposeSessionChild(child); }
+                }
+            }
+            finally
+            {
+                cleanContext?.Dispose();
+                subagents?.Dispose();
+            }
+            if (session is not null)
+            {
+                ct.ThrowIfCancellationRequested();
+                Logger.LogError(ex, "Failed to start {Cli} CLI for {RunId}", CliType, request.RunId);
+            }
             return (null, $"Failed to start {CliType} CLI: {ex.Message}");
         }
 
@@ -387,7 +457,7 @@ internal sealed class CliRunEngine : ICliDriver
             Subagents = subagents?.Available.Select(a => a.Name).ToList() ?? [],
         };
 
-        var logDir = LogPaths.GetRunLogDirectory(request.RunId);
+        var logDir = sessionLogDir ?? LogPaths.GetRunLogDirectory(request.RunId);
         var info = new ProcInfo(process, run, request)
         {
             Parse = _descriptor.CreateRunParser?.Invoke() ?? _descriptor.Parse,
@@ -399,6 +469,9 @@ internal sealed class CliRunEngine : ICliDriver
             CleanContext = cleanContext,
             Subagents = subagents,
             LastStreamedAt = run.StartedAt,
+            Session = session,
+            SessionChild = session is null ? null : child,
+            InputGate = session?.KeepStdinOpen == true ? new object() : null,
         };
         if (!_quotaRestarts.TryRemove(request.RunId, out _))
         {
@@ -407,9 +480,12 @@ internal sealed class CliRunEngine : ICliDriver
         }
         _processes[request.RunId] = info;
 
-        try { OnStarted?.Invoke(request.RunId, run); }
-        catch (Exception ex) { Logger.LogWarning(ex, "OnStarted subscriber threw for {RunId}", request.RunId); }
-        RaiseRunEvent(request.RunId, new CliRunEvent.RunStarted(run.ProcessId, CliType, model) { RunId = request.RunId });
+        if (session is null)
+        {
+            try { OnStarted?.Invoke(request.RunId, run); }
+            catch (Exception ex) { Logger.LogWarning(ex, "OnStarted subscriber threw for {RunId}", request.RunId); }
+        }
+        RaiseRunEvent(request.RunId, new CliRunEvent.RunStarted(run.ProcessId, CliType, model) { RunId = request.RunId }, session);
 
         Logger.LogInformation("Started {Cli} CLI for {RunId} (PID {Pid}) in {Cwd}", CliType, request.RunId, run.ProcessId, request.WorkingDirectory);
 
@@ -424,10 +500,11 @@ internal sealed class CliRunEngine : ICliDriver
         };
         lock (info.OutputBuffer) info.OutputBuffer.Add(startedLine);
         info.OutputLog.Append(startedLine);
-        try { OnOutput?.Invoke(request.RunId, startedLine); } catch { }
+        if (session is null)
+            try { OnOutput?.Invoke(request.RunId, startedLine); } catch { }
 
         // Keep the pipes open on cancellation so an interrupt result can be observed.
-        var readToken = info.InterruptResult is null ? ct : CancellationToken.None;
+        var readToken = info.InterruptResult is null && session is null ? ct : CancellationToken.None;
         info.StdoutReadTask = ReadStreamAsync(request.RunId, child.Stdout, "stdout", info, readToken);
         info.StderrReadTask = ReadStreamAsync(request.RunId, child.Stderr, "stderr", info, readToken);
         _ = MonitorProcessAsync(request.RunId, process, info, ct);
@@ -467,7 +544,7 @@ internal sealed class CliRunEngine : ICliDriver
                     {
                         var interruptEvt = verdict.ToEvent(runId);
                         info.Phase = RunPhaseTransitions.Apply(info.Phase, interruptEvt);
-                        RaiseRunEvent(runId, interruptEvt);
+                        RaiseRunEvent(runId, interruptEvt, info.Session);
                         if (verdict.Kind == InterruptReason.QuotaExhausted)
                             TryBeginQuotaWait(runId, info, verdict.Detail);
                     }
@@ -483,7 +560,7 @@ internal sealed class CliRunEngine : ICliDriver
                 {
                     const string detail = "CLI reported that its quota limit was reached";
                     RaiseRunEvent(runId, new CliRunEvent.Interrupt(
-                        InterruptReason.QuotaExhausted, detail, IsFatal: true) { RunId = runId });
+                        InterruptReason.QuotaExhausted, detail, IsFatal: true) { RunId = runId }, info.Session);
                     TryBeginQuotaWait(runId, info, detail);
                 }
 
@@ -498,14 +575,14 @@ internal sealed class CliRunEngine : ICliDriver
                             or CliRunEvent.Interrupt { Reason: InterruptReason.TurnInterrupted })
                             info.InterruptResult?.TrySetResult();
                         info.Phase = RunPhaseTransitions.Apply(info.Phase, evt);
-                        RaiseRunEvent(runId, evt);
+                        RaiseRunEvent(runId, evt, info.Session);
                         if (evt is CliRunEvent.TurnFailed failed
                             && Options.WaitOnQuota.Enabled
                             && QuotaWaitPolicy.IsQuotaLimitFailure(failed.Reason)
                             && info.TryLatchInterrupt())
                         {
                             RaiseRunEvent(runId, new CliRunEvent.Interrupt(
-                                InterruptReason.QuotaExhausted, failed.Reason, IsFatal: true) { RunId = runId });
+                                InterruptReason.QuotaExhausted, failed.Reason, IsFatal: true) { RunId = runId }, info.Session);
                             TryBeginQuotaWait(runId, info, failed.Reason);
                         }
                     }
@@ -515,8 +592,11 @@ internal sealed class CliRunEngine : ICliDriver
                     info.OutputBuffer.Add(raw);
                     while (info.OutputBuffer.Count > 5000) info.OutputBuffer.RemoveAt(0);
                 }
-                try { OnOutput?.Invoke(runId, raw); }
-                catch (Exception ex) { Logger.LogWarning(ex, "OnOutput subscriber threw for {RunId}", runId); }
+                if (info.Session is null)
+                {
+                    try { OnOutput?.Invoke(runId, raw); }
+                    catch (Exception ex) { Logger.LogWarning(ex, "OnOutput subscriber threw for {RunId}", runId); }
+                }
             }
         }
         catch (OperationCanceledException) { /* shutting down */ }
@@ -552,7 +632,7 @@ internal sealed class CliRunEngine : ICliDriver
         if (resetAt is null) return null;
 
         info.Execution = info.Execution with { Status = "waiting" };
-        RaiseRunEvent(runId, new CliRunEvent.QuotaWaitStarted(detail, resetAt.Value) { RunId = runId });
+        RaiseRunEvent(runId, new CliRunEvent.QuotaWaitStarted(detail, resetAt.Value) { RunId = runId }, info.Session);
         Logger.LogInformation(
             "QuotaWaitStarted for {Cli} {RunId}; reset at {ResetAt} (delay {DelaySeconds:F0}s)",
             CliType, runId, resetAt.Value, (resetAt.Value - now).TotalSeconds);
@@ -562,15 +642,20 @@ internal sealed class CliRunEngine : ICliDriver
 
     private async Task MonitorProcessAsync(string runId, Process process, ProcInfo info, CancellationToken ct)
     {
+        var session = info.Session;
+        var restarted = false;
         try
         {
             try { await process.WaitForExitAsync(ct).ConfigureAwait(false); }
-            catch (OperationCanceledException) { Stop(runId, RunStopReason.Cancelled); }
+            catch (OperationCanceledException) { Stop(runId, session?.StopReason() ?? RunStopReason.Cancelled); }
 
             Task? gracefulStop;
             lock (info) gracefulStop = info.GracefulStop;
             if (gracefulStop is not null)
                 await gracefulStop.ConfigureAwait(false);
+
+            if (session is not null)
+                await AwaitSessionExitAsync(process).ConfigureAwait(false);
 
             try
             {
@@ -600,9 +685,11 @@ internal sealed class CliRunEngine : ICliDriver
                 {
                     info.Execution = info.Execution with { Status = "stopped" };
                     RaiseRunEvent(runId, new CliRunEvent.RunEnded(
-                        RunOutcome.Stopped, RunStopReason.Cancelled.ToString(), null, 0) { RunId = runId });
+                        RunOutcome.Stopped, (session?.StopReason() ?? RunStopReason.Cancelled).ToString(),
+                        null, 0) { RunId = runId }, session);
                     ReleaseWorkspaceDefinitions(info);
-                    try { OnFinished?.Invoke(runId, info.Execution); } catch { }
+                    if (session is null)
+                        try { OnFinished?.Invoke(runId, info.Execution); } catch { }
                     try { info.OutputLog?.Dispose(); } catch { }
                     ReleasePerRunWorkspaceState(info);
                     return;
@@ -611,19 +698,25 @@ internal sealed class CliRunEngine : ICliDriver
                 try { info.OutputLog?.Dispose(); } catch { }
                 ReleasePerRunWorkspaceState(info);
                 _processes.TryRemove(runId, out _);
-                RaiseRunEvent(runId, new CliRunEvent.QuotaWaitEnded(resetAt.Value) { RunId = runId });
+                ReleaseSessionChild(info);
+                RaiseRunEvent(runId, new CliRunEvent.QuotaWaitEnded(resetAt.Value) { RunId = runId }, session);
                 Logger.LogInformation("QuotaWaitEnded for {Cli} {RunId}; restarting the request", CliType, runId);
                 _quotaRestarts[runId] = 0;
-                var (_, restartError) = await StartAsync(info.Request, ct).ConfigureAwait(false);
-                if (restartError is null) return;
+                var (_, restartError) = await StartCoreAsync(info.Request, ct, session).ConfigureAwait(false);
+                if (restartError is null)
+                {
+                    restarted = true;
+                    return;
+                }
 
                 _quotaRestarts.TryRemove(runId, out _);
                 Logger.LogError("QuotaWaitRestartFailed for {Cli} {RunId}: {Error}", CliType, runId, restartError);
                 RaiseRunEvent(runId, new CliRunEvent.RunEnded(
-                    RunOutcome.Failed, restartError, null, 0) { RunId = runId });
+                    RunOutcome.Failed, restartError, null, 0) { RunId = runId }, session);
                 info.Execution = info.Execution with { Status = "failed" };
                 ReleaseWorkspaceDefinitions(info);
-                try { OnFinished?.Invoke(runId, info.Execution); } catch { }
+                if (session is null)
+                    try { OnFinished?.Invoke(runId, info.Execution); } catch { }
                 return;
             }
 
@@ -648,18 +741,27 @@ internal sealed class CliRunEngine : ICliDriver
                                      ?? (exitCode is int ec ? $"exit code {ec}" : "process ended without a clean exit"),
                 _ => null,
             };
-            RaiseRunEvent(runId, new CliRunEvent.RunEnded(status, reason, exitCode, duration) { RunId = runId });
+            RaiseRunEvent(runId, new CliRunEvent.RunEnded(status, reason, exitCode, duration) { RunId = runId }, session);
 
             ReleaseWorkspaceDefinitions(info);
-            try { OnFinished?.Invoke(runId, info.Execution); }
-            catch (Exception ex) { Logger.LogWarning(ex, "OnFinished subscriber threw for {RunId}", runId); }
+            if (session is null)
+            {
+                try { OnFinished?.Invoke(runId, info.Execution); }
+                catch (Exception ex) { Logger.LogWarning(ex, "OnFinished subscriber threw for {RunId}", runId); }
+            }
 
             try { info.OutputLog?.Dispose(); } catch { }
             ReleasePerRunWorkspaceState(info);
         }
+        catch (OperationCanceledException) when (session is not null && ct.IsCancellationRequested)
+        {
+            session.Observe(new CliRunEvent.RunEnded(
+                RunOutcome.Stopped, session.StopReason().ToString(), null, 0) { RunId = runId });
+        }
         catch (Exception ex)
         {
             Logger.LogError(ex, "MonitorProcess threw for {Cli} {RunId}", CliType, runId);
+            session?.Observe(new CliRunEvent.RunEnded(RunOutcome.Failed, ex.Message, null, 0) { RunId = runId });
         }
         finally
         {
@@ -667,7 +769,61 @@ internal sealed class CliRunEngine : ICliDriver
             // not leave generated definitions in the checkout. Both releases are
             // idempotent, so this is a backstop, not a second cleanup.
             ReleasePerRunWorkspaceState(info);
+            if (session is not null && !restarted)
+            {
+                _quotaRestarts.TryRemove(runId, out _);
+                _processes.TryRemove(new KeyValuePair<string, ProcInfo>(runId, info));
+                try { info.OutputLog.Dispose(); } catch { }
+                ReleaseSessionChild(info);
+                session.Completion.TrySetResult(session.End ?? new CliRunEvent.RunEnded(
+                    RunOutcome.Failed, "Process monitoring ended without a result.", null, 0) { RunId = runId });
+            }
         }
+    }
+
+    private async Task AwaitSessionExitAsync(Process process)
+    {
+        // A stop request can return before the process has exited. The next turn
+        // must wait for that exit and the output drain before reusing its context.
+        var exit = process.WaitForExitAsync();
+        try { await exit.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); }
+        catch (TimeoutException)
+        {
+            if (!SafeHasExited(process))
+                process.Kill(entireProcessTree: true);
+            await exit.ConfigureAwait(false);
+        }
+    }
+
+    private void StopSessionChild(ChildHandle child, RunStopReason reason)
+    {
+        if (SafeHasExited(child.Process))
+            return;
+
+        if (child.KillOverride is { } kill)
+        {
+            try { kill(reason); }
+            catch (Exception ex) { Logger.LogWarning(ex, "KillOverride threw during session start"); }
+        }
+        if (!SafeHasExited(child.Process))
+            KillProcessTree(child.Process);
+    }
+
+    private static void ReleaseSessionChild(ProcInfo info)
+    {
+        if (info.SessionChild is { } child)
+        {
+            info.SessionChild = null;
+            DisposeSessionChild(child);
+        }
+    }
+
+    private static void DisposeSessionChild(ChildHandle child)
+    {
+        try { child.Stdin.Dispose(); } catch { }
+        try { child.Stdout.Dispose(); } catch { }
+        try { child.Stderr.Dispose(); } catch { }
+        child.Process.Dispose();
     }
 
     /// <summary>
@@ -753,6 +909,16 @@ internal sealed class CliRunEngine : ICliDriver
     public bool SendInput(string runId, string input)
     {
         if (!_processes.TryGetValue(runId, out var info)) return false;
+        if (info.InputGate is { } gate)
+        {
+            lock (gate)
+                return !ReferenceEquals(info.ChildStdin, Stream.Null) && WriteInput(info, input);
+        }
+        return WriteInput(info, input);
+    }
+
+    private static bool WriteInput(ProcInfo info, string input)
+    {
         if (SafeHasExited(info.Process)) return false;
         try
         {
@@ -853,6 +1019,24 @@ internal sealed class CliRunEngine : ICliDriver
         try { return p.Id; } catch { return 0; }
     }
 
+    private sealed class SessionProcessRun(
+        bool keepStdinOpen, Action<CliRunEvent> publish, Func<RunStopReason> stopReason)
+    {
+        public bool KeepStdinOpen { get; } = keepStdinOpen;
+        public Func<RunStopReason> StopReason { get; } = stopReason;
+        public TaskCompletionSource<CliRunEvent.RunEnded> Completion { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public CliRunEvent.RunEnded? End { get; private set; }
+
+        public void Observe(CliRunEvent evt)
+        {
+            if (evt is CliRunEvent.RunEnded end)
+                End = end;
+            else
+                publish(evt);
+        }
+    }
+
     // Per-run mutable tracking state. Private implementation detail.
     private sealed class ProcInfo
     {
@@ -871,6 +1055,9 @@ internal sealed class CliRunEngine : ICliDriver
         public List<CliOutputLine> OutputBuffer { get; } = [];
         public RunLogStore OutputLog { get; init; } = null!;
         public Stream? ChildStdin { get; init; }
+        public object? InputGate { get; init; }
+        public SessionProcessRun? Session { get; init; }
+        public ChildHandle? SessionChild { get; set; }
         public Action<RunStopReason>? KillOverride { get; init; }
         public required CliParser Parse { get; init; }
         public TaskCompletionSource? InterruptResult { get; init; }

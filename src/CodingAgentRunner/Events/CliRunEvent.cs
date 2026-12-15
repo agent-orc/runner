@@ -1,3 +1,5 @@
+using CodingAgentRunner.Sessions;
+
 namespace CodingAgentRunner.Events;
 
 /// <summary>
@@ -91,6 +93,15 @@ public abstract record CliRunEvent
         /// <summary>Tool permissions the CLI explicitly denied, when reported.</summary>
         public IReadOnlyList<DeniedAction> DeniedActions { get; init; } = [];
     }
+
+    /// <summary>The session accepted a follow-up for delivery.</summary>
+    public sealed record FollowUpAccepted(string Id, FollowUpDelivery DeliveredAs) : CliRunEvent;
+
+    /// <summary>The CLI acknowledged a steered follow-up or started a turn with the follow-up.</summary>
+    public sealed record FollowUpDelivered(string Id, string TurnId) : CliRunEvent;
+
+    /// <summary>The session could not deliver a follow-up. Text is preserved for recovery.</summary>
+    public sealed record FollowUpDropped(string Id, string Text, string Reason) : CliRunEvent;
 
     /// <summary>The CLI emitted an explicit "I need user input" signal (a provider-specific marker, or a consumer-defined sentinel).</summary>
     public sealed record NeedsInput(string Reason) : CliRunEvent;

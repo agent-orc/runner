@@ -1,7 +1,8 @@
 # Interactive sessions: follow-up input during a running turn
 
-Status: concept, 15 December 2026. Implementation cards: CAR-30 to CAR-33 in
-this repository and CAC-33 in coding-agent-chat.
+CAR-30 implements the runner API and the one-process-per-turn fallback. CAR-31
+to CAR-33 cover native transports in this repository. CAC-33 covers the composer
+in coding-agent-chat.
 
 ## Goal
 
@@ -19,7 +20,7 @@ A follow-up is never dropped silently: if a session ends before a message was
 delivered, the session reports it with its text so the host can show it as not
 delivered.
 
-## Today (runner 0.8.0)
+## One-shot runs (runner 0.8.0)
 
 - One process per turn. The prompt goes in through argv or one stdin payload,
   and stdin is closed right after it (`Execution/CliRunEngine.cs`, the `finally`
@@ -125,6 +126,55 @@ New events on the existing `CliRunEvent` stream:
 - `FollowUpDelivered(id, turnId)`: the agent read it (Claude `user_message_uuids`,
   Codex steer response, agy prompt response) or it started a turn.
 - `FollowUpDropped(id, text, reason)`: the session ended before delivery.
+
+### One-shot fallback
+
+`CliRunner.OpenSessionAsync(CliSessionRequest, ct)` opens an idle session. The
+request selects a built-in descriptor, working directory, optional model and
+provider resume id, and an idle timeout of 15 minutes by default. The timeout
+must be positive. `SessionId` identifies the open runner session. To resume a
+conversation in a new session, use the provider id from
+`CliRunEvent.SessionStarted` as `CliSessionRequest.ResumeSessionId`. Resume
+requires a compatible id and access to the CLI context that holds the history.
+
+`StartTurnAsync` takes a `CliTurnInput` with the prompt and per-turn launch
+options. It returns a handle whose `TurnId` matches `CliRunEvent.RunId` and whose
+`Completion` yields the terminal `RunEnded` event, including for a failed start.
+A second explicit start while a turn is active throws
+`InvalidOperationException`. Automatic turns reuse the most recent explicit
+turn's launch options and take their text and attachments from the follow-ups.
+Sessions use the shared CLI context by default. When a turn requests a clean
+context, the fallback retains a runner-owned clean home until session close.
+Caller-supplied leases remain caller-owned.
+
+Every built-in descriptor uses the fallback. It advertises `Steer=false`,
+`SteerPoint=Unknown`, `NativeQueue=false`, and `Interrupt=true`. `Resume` comes
+from the descriptor. A follow-up accepted with an active turn returns `Queued`.
+When idle, it starts a turn immediately and returns `NewTurn`, or `Queued` with
+`no-active-turn` for a steer request. An interrupt follow-up stops the current
+turn and joins earlier queued messages in the next prompt. That prompt joins
+messages with `\n\n---\n\n` and carries their combined attachments.
+
+Read the session event stream with one consumer. A receipt confirms acceptance.
+The fallback emits `FollowUpDelivered` when turn output acknowledges the prompt.
+The queue drains after clean exit or a deliberate interrupt. If a process fails
+or the turn token cancels it, the fallback reports pending messages as dropped.
+A failed child leaves the session available for an explicit new turn, which can
+resume the last compatible conversation in the same context.
+
+An already-cancelled operation has no effects. The token for `StartTurnAsync`
+also stops its turn if cancelled after the handle is issued. Cancelling a send
+after acceptance leaves the accepted message in the session. `InterruptAsync`
+waits for the interrupted turn to terminate. With `DropQueued=true` it drops
+waiting messages with the supplied reason, or `interrupted` by default.
+Cancelling that wait after the stop request leaves the stop in effect.
+
+Disposal stops the active turn and reports remaining undelivered messages.
+Idle timeout closes the session and its event stream after the configured
+period. Starting, sending to, or interrupting a closed session throws
+`ObjectDisposedException`.
+
+### Rules
 
 Rules:
 

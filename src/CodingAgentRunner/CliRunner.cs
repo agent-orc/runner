@@ -4,6 +4,7 @@ using CodingAgentRunner.Abstractions;
 using CodingAgentRunner.Diagnostics;
 using CodingAgentRunner.Execution;
 using CodingAgentRunner.Model;
+using CodingAgentRunner.Sessions;
 
 namespace CodingAgentRunner;
 
@@ -94,6 +95,23 @@ public sealed class CliRunner
 
     /// <summary>The drivers, one per supported CLI.</summary>
     public IReadOnlyCollection<ICliDriver> Drivers => _drivers.Values;
+
+    /// <summary>Open an idle session using the selected built-in descriptor.</summary>
+    public Task<ICliSession> OpenSessionAsync(CliSessionRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ct.ThrowIfCancellationRequested();
+        if (string.IsNullOrWhiteSpace(request.WorkingDirectory) || !Directory.Exists(request.WorkingDirectory))
+            throw new ArgumentException("The session working directory must exist.", nameof(request));
+        if (request.IdleTimeout <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(request), "The session idle timeout must be positive.");
+
+        var engine = (CliRunEngine)Get(request.CliType);
+        return Task.FromResult<ICliSession>(new OneShotCliSession(engine, request with
+        {
+            WorkingDirectory = Path.GetFullPath(request.WorkingDirectory),
+        }));
+    }
 
     /// <summary>
     /// Probe the machine: which CLIs are installed (via each driver's
