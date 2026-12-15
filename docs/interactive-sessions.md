@@ -59,12 +59,9 @@ Details and sources:
   in which case background-capable work moves to the background. The ACP adapter
   `claude-agent-acp` switched its steer from `now` to `next` because `now` cut
   replies off mid-sentence ([PR #1809](https://github.com/agentclientprotocol/claude-agent-acp/pull/1809)).
-  The result message lists answered messages in `user_message_uuids` and waiting
-  ones in `queued_turn_count`. Resume with `--resume <id>`.
-  Raw-stdin `priority` is **unverified** on Claude Code 2.1.327 (15 December
-  2026). The installed CLI reported no sign-in through `claude auth status`.
-  The runner provisionally enables native steer and queue at 2.1.327 and above.
-  The synthetic transcripts pin the wire shape against the published
+  The result message lists answered messages in `user_message_uuids`. Resume
+  with `--resume <id>`. The runner provisionally enables native steer and queue
+  at 2.1.327 and above. The synthetic transcripts pin the wire shape against the
   [Agent SDK 0.3.347 type excerpt](../tests/contracts/claude-agent-sdk/0.3.347.d.ts).
 - **Codex.** `codex app-server` speaks JSON-RPC over stdio: `initialize`,
   `thread/start`, `thread/resume`, `turn/start`, `turn/steer`, `turn/interrupt`,
@@ -170,8 +167,9 @@ The session writes newline-delimited user frames with a UUID. During an active
 turn, `SendFollowUpAsync` writes `priority: "next"` for `Steer` and
 `priority: "later"` for `Queue`. The session reports acceptance through the
 receipt and emits `FollowUpDelivered` with the actual turn ID when a result
-includes the UUID. It uses `queued_turn_count` to track automatic turns, which
-Claude may combine. Each result completes that turn and leaves stdin open.
+includes the UUID. A positive `queued_turn_count` or a sent message whose UUID
+still awaits acknowledgement signals an automatic turn. Claude may combine
+queued messages. Each result completes that turn and leaves stdin open.
 
 Claude sessions advertise `Steer=true`, `SteerPoint=ToolBoundary`,
 `NativeQueue=true`, `Interrupt=true`, and `Resume=true` when the version probe
@@ -198,8 +196,25 @@ ID reported by `SessionStarted` when the context still matches. Caller
 cancellation of an active turn, disposal, and idle timeout close the child.
 Native sessions leave quota retries to the caller so accepted input is sent once.
 
-To capture signed-in Claude CLI transcripts of raw-stdin steer, queue, and
-interrupt, run `node scripts/capture-claude-session.mjs` from the repository root.
+The [recorded transcripts](../tests/fixtures/claude/) verify raw-stdin
+`priority` on signed-in Claude Code 2.1.337 on Windows on 15 December 2026.
+
+- Steer sent `priority: "next"` during `sleep 5`. One result listed both
+  message UUIDs and the reply contained `CARFOLLOWUP`.
+- Queue sent `priority: "later"` during `sleep 5`. The first result listed
+  only the first UUID and reported `queued_turn_count: 0`. Claude started a
+  second turn on its own and listed the follow-up UUID in that result.
+- Interrupt during `sleep 15` produced a successful `control_response` with
+  `still_queued: []`, followed by a result with subtype `error_during_execution`.
+
+To capture new transcripts, sign in to Claude Code and run
+`node scripts/capture-claude-session.mjs` from the repository root. The script
+uses the CLI on PATH, including Windows `claude.exe` and npm `claude.cmd`.
+Set `CLAUDE_BIN` to use a specific executable or shim for the version probe,
+sign-in check, and capture. The script limits the fields saved from
+`system/init`, removes MCP tool names from its tool list, drops rate-limit
+events, and redacts workspace and home paths, email addresses, and Anthropic
+API keys before writing.
 
 ### Codex sessions
 
@@ -389,9 +404,10 @@ Rules:
 
 ## Open points
 
-- Claude: retest raw-stdin `priority` with a signed-in CLI and confirm the
-  minimum version.
+- Claude Code 2.1.327 remains the provisional minimum for native steer and queue.
+  Confirm that version with a signed-in capture.
 - Codex: fleet sign-in configuration (see [provider terms](provider-terms.md)).
-- Antigravity: capture the first and second `session/prompt` replies with a
-  signed-in agy 1.5.31 or newer.
+- Create the follow-up card “Antigravity live capture with agy 1.5.31 or newer”
+  once a signed-in CLI is available. Capture the first and second `session/prompt`
+  replies.
 - Gemini CLI: steering over ACP is not available; revisit when ACP v2 ships.

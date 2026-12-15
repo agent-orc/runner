@@ -22,6 +22,7 @@ All notable changes to CodingAgentRunner are recorded here. The format follows
   newer can steer an active turn. Stop sends `session/cancel`, and a replacement
   process can load the same conversation. Gemini CLI and agy print sessions
   deliver follow-ups through the runner's queue.
+- Recorded Claude Code 2.1.337 steer, queue, and interrupt replays and updated the capture script for Windows and public fixtures.
 
 ### Docs
 

@@ -3,6 +3,7 @@ using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using CodingAgentRunner.Abstractions;
 using CodingAgentRunner.Delegation;
@@ -16,19 +17,24 @@ namespace CodingAgentRunner.Tests.Sessions;
 public sealed class ClaudeCliSessionTests
 {
     [Theory]
-    [InlineData("steer", FollowUpMode.Steer, false, false)]
-    [InlineData("queue", FollowUpMode.Queue, false, false)]
-    [InlineData("interrupt", FollowUpMode.Queue, true, false)]
-    [InlineData("interrupt-drop", FollowUpMode.Queue, true, true)]
-    [InlineData("interrupt-drop-result-first", FollowUpMode.Queue, true, true)]
-    public async Task ReplaysNativeSession(string scenario, FollowUpMode mode, bool interrupt, bool dropQueued)
+    [InlineData("steer", "synthetic", FollowUpMode.Steer, false, false)]
+    [InlineData("queue", "synthetic", FollowUpMode.Queue, false, false)]
+    [InlineData("interrupt", "synthetic", FollowUpMode.Queue, true, false)]
+    [InlineData("interrupt-drop", "synthetic", FollowUpMode.Queue, true, true)]
+    [InlineData("interrupt-drop-result-first", "synthetic", FollowUpMode.Queue, true, true)]
+    [InlineData("steer", "recorded", FollowUpMode.Steer, false, false)]
+    [InlineData("queue", "recorded", FollowUpMode.Queue, false, false)]
+    [InlineData("interrupt", "recorded", null, true, false)]
+    public async Task ReplaysNativeSession(string scenario, string kind, FollowUpMode? mode, bool interrupt, bool dropQueued)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var ct = timeout.Token;
         using var cli = new FakeClaude();
-        await using var session = await cli.OpenAsync(ct);
+        var fixture = new Fixture(scenario, kind);
+        await using var session = kind == "recorded"
+            ? new ClaudeCliSession((CliRunEngine)cli.Runner.Claude, cli.Request(), fixture.Version)
+            : await cli.OpenAsync(ct);
         await using var events = session.Events.GetAsyncEnumerator(ct);
-        var fixture = new Fixture(scenario);
         var systemPrompt = Path.Combine(cli.Root, "system.txt");
         File.WriteAllText(systemPrompt, "Keep replies short.");
 
@@ -50,10 +56,14 @@ public sealed class ClaudeCliSessionTests
         await fixture.ReplayAsync(process, ct);
         Assert.Equal(first.TurnId, (await NextAsync<CliRunEvent.ToolStarted>(events)).RunId);
 
-        var text = fixture.NextText;
-        var accepted = await session.SendFollowUpAsync(new CliFollowUp("host-message-1", text, mode), ct);
-        Assert.Equal(mode == FollowUpMode.Steer ? FollowUpDelivery.Steered : FollowUpDelivery.Queued, accepted.DeliveredAs);
-        await fixture.ReplayAsync(process, ct);
+        string? text = null;
+        if (mode is { } followUpMode)
+        {
+            text = fixture.NextText;
+            var accepted = await session.SendFollowUpAsync(new CliFollowUp("host-message-1", text, followUpMode), ct);
+            Assert.Equal(mode == FollowUpMode.Steer ? FollowUpDelivery.Steered : FollowUpDelivery.Queued, accepted.DeliveredAs);
+            await fixture.ReplayAsync(process, ct);
+        }
 
         Task? stopped = null;
         if (interrupt)
@@ -77,7 +87,7 @@ public sealed class ClaudeCliSessionTests
             var dropped = await NextAsync<CliRunEvent.FollowUpDropped>(events);
             Assert.Equal(("host-message-1", text, "stop button"), (dropped.Id, dropped.Text, dropped.Reason));
         }
-        else
+        else if (mode is not null)
         {
             var delivered = await NextAsync<CliRunEvent.FollowUpDelivered>(events);
             Assert.Equal("host-message-1", delivered.Id);
@@ -92,12 +102,29 @@ public sealed class ClaudeCliSessionTests
             }
         }
 
+        Assert.True(fixture.IsFinished);
         // Completion (including interrupt) leaves the same stdin open for a new explicit turn.
         var next = await session.StartTurnAsync(new CliTurnInput("Same process"), ct);
         Assert.Equal("Same process", JsonNode.Parse(await process.ReadAsync(ct))!["message"]!["content"]!.GetValue<string>());
         await process.WriteAsync("""{"type":"result","subtype":"success","is_error":false,"queued_turn_count":0}""", ct);
         Assert.Equal(RunOutcome.Completed, (await next.Completion.WaitAsync(ct)).Outcome);
         Assert.False(cli.Launches.Reader.TryRead(out _));
+    }
+
+    [Fact]
+    public void RecordedFixturesContainNoPersonalSetupData()
+    {
+        var root = Path.Combine(AppContext.BaseDirectory, "fixtures");
+        var files = Directory.GetFiles(root, "*.recorded.jsonl", SearchOption.AllDirectories);
+        Assert.NotEmpty(files);
+        var personalData = new Regex(
+            """mcp__|<home>|sk-ant-|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|"(?:plugins|skills|mcp_servers)"\s*:|[A-Z]:[\\/]+Users[\\/]+|/Users/|/home/(?!redacted[/"])""",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        foreach (var file in files)
+        {
+            Assert.False(personalData.IsMatch(File.ReadAllText(file)),
+                $"Recorded fixture contains personal setup data: {Path.GetRelativePath(root, file)}");
+        }
     }
 
     [Fact]
@@ -268,15 +295,19 @@ public sealed class ClaudeCliSessionTests
         private readonly Queue<JsonObject> _frames;
         private readonly Dictionary<string, string> _ids = new();
 
-        public Fixture(string scenario)
+        public Fixture(string scenario, string kind = "synthetic")
         {
             var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "fixtures", "claude",
-                $"{scenario}.synthetic.jsonl"));
-            Assert.Equal("claude", JsonNode.Parse(lines[0])!["cli"]!.GetValue<string>());
-            Assert.Equal("synthetic", JsonNode.Parse(lines[0])!["kind"]!.GetValue<string>());
+                $"{scenario}.{kind}.jsonl"));
+            var header = JsonNode.Parse(lines[0])!;
+            Assert.Equal("claude", header["cli"]!.GetValue<string>());
+            Assert.Equal(kind, header["kind"]!.GetValue<string>());
+            Version = header["version"]!.GetValue<string>();
             _frames = new Queue<JsonObject>(lines.Skip(1).Select(line => JsonNode.Parse(line)!.AsObject()));
         }
 
+        public string Version { get; }
+        public bool IsFinished => _frames.Count == 0;
         public string NextText => _frames.Peek()["msg"]!["message"]!["content"]!.GetValue<string>();
 
         public async Task ReplayAsync(FakeProcess process, CancellationToken ct, int maxFrames = int.MaxValue)
