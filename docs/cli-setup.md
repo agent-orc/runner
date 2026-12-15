@@ -134,7 +134,8 @@ The default Antigravity binary locations are `%LOCALAPPDATA%\agy\bin\agy.exe` on
 ### agy print mode
 
 Select `runner.Agy` or `runner.Get(CliTypes.Agy)` explicitly. The driver uses
-shared context and stays outside `CliTypes.All` during staged adoption.
+shared context. It appears in `runner.Drivers` and `InspectEnvironment()`,
+while `CliTypes.All` stays limited to the default selectable drivers.
 `CliOptions.AgyPath` sets the executable for runs, the `--version` probe, and
 `DiscoverModelsAsync(CliTypes.Agy)`. The default checks the native install
 location and then PATH.
@@ -144,7 +145,8 @@ The driver launches
 1.5.30, `-p=` supplies an empty flag value so the next switch stays a switch.
 The driver writes one UTF-8 NDJSON user message
 (`{"event":"user","message":{"content":"..."}}`) and closes stdin. It sets
-`AGY_CLI_DISABLE_AUTO_UPDATE=true` on each run.
+`AGY_CLI_DISABLE_AUTO_UPDATE=true` on each run, including when a host
+environment override supplies a different value.
 
 | Request value | Launch arguments |
 |---|---|
