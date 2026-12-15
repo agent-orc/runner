@@ -224,6 +224,10 @@ reap the whole process tree (no orphaned grandchildren holding file handles), an
 built-in, phase-aware silence watchdog (`RunWatchdog` / `WatchdogPolicy`) you attach
 in one line.
 
+The proposed session lifecycle covers steering, queuing, and interrupting
+follow-up messages. See [Interactive sessions](interactive-sessions.md).
+The research on supported interfaces and sign-in is in [Provider terms](provider-terms.md).
+
 ### Quota
 A per-CLI `IQuotaProbe` contract plus a `QuotaService` that caches the remaining
 window with an escalation policy (default TTL 10 min; poll harder near the limit,

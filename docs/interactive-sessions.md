@@ -1,0 +1,169 @@
+# Interactive sessions: follow-up input during a running turn
+
+Status: concept, 15 December 2026. Implementation cards: CAR-30 to CAR-33 in
+this repository and CAC-33 in coding-agent-chat.
+
+## Goal
+
+A person can keep typing while an agent works. Each message reaches the agent
+in the best way its CLI supports, and nobody has to press Send a second time:
+
+| Mode | Meaning |
+|---|---|
+| `Steer` | The message goes into the running turn. The agent reads it at the next safe point, for example after its current tool call. |
+| `Queue` | The message waits until the turn ends and then starts the next turn by itself. |
+| `Interrupt` | The running turn stops now, then the message starts the next turn. |
+
+When a CLI cannot steer, a `Steer` request is queued and the receipt says so.
+A follow-up is never dropped silently: if a session ends before a message was
+delivered, the session reports it with its text so the host can show it as not
+delivered.
+
+## Today (runner 0.8.0)
+
+- One process per turn. The prompt goes in through argv or one stdin payload,
+  and stdin is closed right after it ([`Execution/CliRunEngine.cs`](../src/CodingAgentRunner/Execution/CliRunEngine.cs), the `finally`
+  around the stdin write).
+- `ICliDriver.SendInput` writes to that closed stdin, so it has no effect.
+- `ICliDriver.Stop` ends the process (SIGINT for agy on Linux, then kill).
+- No event reports that a user message was accepted during a turn.
+- Agent Studio therefore queues a follow-up until the run ends, or stops the run
+  and resumes it with the new message.
+
+## What each CLI offers (checked 15 December 2026)
+
+| CLI | Native steer | Native queue | Interrupt | Minimum version |
+|---|---|---|---|---|
+| Claude Code | stream-json user message with `priority: "next"` (default): read after the running tool calls, same turn | `priority: "later"`: new turn after this one | `interrupt` control request; receipts list still-queued ids | `next`/`later`: current; `now` with human origin 2.1.286; interrupt receipts 2.1.205 |
+| Codex | `codex app-server` method `turn/steer` `{threadId, input, expectedTurnId}` | none; the client sends `turn/start` after `turn/completed` | `turn/interrupt` `{threadId, turnId}` | 0.99.0 (11 Feb 2026) |
+| Antigravity | `agy acp`: a second `session/prompt` while a turn runs steers it | none over ACP; the TUI setting `queuedMessages` is not exposed | `session/cancel` | 1.5.0; use 1.5.31 or newer (fix for hanging steered prompts) |
+| Gemini CLI | none: over ACP a second `session/prompt` aborts the first | none | `session/cancel` | n/a |
+
+Details and sources:
+
+- **Claude Code.** Start `claude -p --input-format stream-json --output-format stream-json --verbose`
+  and keep stdin open. Each line is an `SDKUserMessage`. Documented behaviour: "A
+  message you send during tool calls reaches Claude after those tool calls finish.
+  Claude then answers it and your earlier message in one response. If the turn
+  ends first, Claude starts a new turn for it."
+  ([streaming input](https://code.claude.com/docs/en/agent-sdk/streaming-vs-single-mode),
+  [TypeScript reference](https://code.claude.com/docs/en/agent-sdk/typescript)).
+  `priority: "now"` interrupts unless the message carries `origin: {kind: "human"}`,
+  in which case background-capable work moves to the background. The ACP adapter
+  `claude-agent-acp` switched its steer from `now` to `next` because `now` cut
+  replies off mid-sentence ([PR #1809](https://github.com/agentclientprotocol/claude-agent-acp/pull/1809)).
+  The result message lists answered messages in `user_message_uuids` and waiting
+  ones in `queued_turn_count`. Resume with `--resume <id>`.
+  Not documented: whether `priority` is honoured on raw CLI stdin. The SDK writes
+  the same message to the same stdin, so it is expected; CAR-31 verifies it with a
+  recorded fixture.
+- **Codex.** `codex app-server` speaks JSON-RPC over stdio: `initialize`,
+  `thread/start`, `thread/resume`, `turn/start`, `turn/steer`, `turn/interrupt`,
+  and notifications such as `turn/started`, item deltas and `turn/completed`.
+  `turn/steer` fails when no turn is active, does not emit a new `turn/started`,
+  and rejects overrides (`model`, `cwd`, `sandboxPolicy`, `outputSchema`)
+  ([app-server docs](https://learn.chatgpt.com/docs/app-server),
+  [PR #10821](https://github.com/openai/codex/pull/10821)). The Codex TUI uses the
+  same split since 0.98.0: Enter steers a running task, Tab queues. The TypeScript
+  SDK has no steer; the Python SDK exposes `TurnHandle.steer()` on top of the
+  app-server. Not documented: where in the turn the steered input lands.
+- **Antigravity.** `agy acp` speaks Agent Client Protocol v1 over stdio
+  (`initialize`, `session/new`, `session/load`, `session/prompt`, `session/cancel`).
+  The 1.5.0 changelog (4 Nov 2026) adds "steering a running turn by sending
+  another prompt"; 1.5.31 fixes hanging steered turns. Print mode
+  (`agy -p --input-format stream-json`) handles one prompt per `result` and has no
+  interrupt over stdin, so it can only queue
+  ([headless docs](https://antigravity.google/docs/cli/headless)). The Python SDK
+  `google-antigravity` queues and has no steer. ACP v2 (RFD, preview) will allow
+  prompts during active work; explicit steer/queue delivery is still an open RFD
+  ([PR #1261](https://github.com/agentclientprotocol/agent-client-protocol/pull/1261)).
+- **Gemini CLI.** A second `session/prompt` over ACP aborts the pending one
+  ([issue #30048](https://github.com/google-gemini/gemini-cli/issues/30048)).
+  Steering exists only in the interactive TUI behind `experimental.modelSteering`.
+  The runner's Gemini descriptor is deprecated; it gets queue-only capabilities.
+
+## Protocols, not SDK packages
+
+The runner is a .NET library. The official SDKs are thin clients of the same
+protocols: the Claude Agent SDK writes stream-json to the `claude` binary, the
+Codex Python SDK drives `codex app-server`, and ACP clients drive `agy acp`.
+The runner speaks these protocols directly:
+
+- One runtime and no Node or Python sidecar on the hosts.
+- The runner starts the unmodified official binaries with the vendor's own sign-in.
+  That matters for the provider terms (see [provider-terms.md](provider-terms.md)):
+  Anthropic does not allow Agent SDK products to offer claude.ai login without
+  approval, but it allows driving the unmodified Claude Code binary.
+- The SDK type definitions and the app-server JSON schema serve as contracts:
+  tests check the runner's messages against them.
+
+## Proposed runner API
+
+```csharp
+public interface ICliSession : IAsyncDisposable
+{
+    string SessionId { get; }
+    CliSessionCapabilities Capabilities { get; }
+    IAsyncEnumerable<CliRunEvent> Events { get; }
+
+    Task<CliTurnHandle> StartTurnAsync(CliTurnInput input, CancellationToken ct = default);
+    Task<FollowUpReceipt> SendFollowUpAsync(CliFollowUp followUp, CancellationToken ct = default);
+    Task InterruptAsync(CliInterruptOptions options, CancellationToken ct = default);
+}
+
+public sealed record CliSessionCapabilities(
+    bool Steer, SteerPoint SteerPoint, bool NativeQueue, bool Interrupt, bool Resume);
+
+public enum FollowUpMode { Steer, Queue, Interrupt }
+public enum FollowUpDelivery { Steered, Queued, NewTurn, Dropped }
+public sealed record FollowUpReceipt(string FollowUpId, FollowUpDelivery DeliveredAs, string? Reason);
+```
+
+New events on the existing `CliRunEvent` stream:
+
+- `FollowUpAccepted(id, deliveredAs)`: the session took the message.
+- `FollowUpDelivered(id, turnId)`: the agent read it (Claude `user_message_uuids`,
+  Codex steer response, agy prompt response) or it started a turn.
+- `FollowUpDropped(id, text, reason)`: the session ended before delivery.
+
+Rules:
+
+1. Order is kept. Queued follow-ups go out in the order they arrived.
+2. The session owns the queue. When a turn ends, it sends the queued follow-ups
+   by itself as one message with separators.
+3. `Steer` falls back to `Queue` when the CLI cannot steer or no turn is active;
+   the receipt names the reason (`steer-unsupported`, `no-active-turn`).
+4. A session survives an idle period (default 15 minutes) and resumes after a
+   crash: Claude `--resume`, Codex `thread/resume`, agy `session/load`.
+5. The one-shot `CliRunner` API stays unchanged for callers that do not need
+   sessions.
+
+## Chat library (coding-agent-chat)
+
+- The composer stays usable while a turn runs.
+- Enter sends a follow-up as `Steer`, Tab as `Queue`, Stop interrupts. The hint
+  under the composer says what Enter will do for the current CLI ("goes into the
+  running turn" or "is sent when the turn ends").
+- Each follow-up shows its state: waiting, in the running turn, queued for the
+  next turn, sent as next turn, not delivered (with Send again).
+- A `FollowUpController` in `coding-agent-chat/core` sends queued follow-ups when
+  the host reports the end of a turn, for hosts without a session runtime.
+
+## Agent Studio
+
+- Chat turns run in runner sessions. The Codex app-server runtime of AGT-5105
+  moves onto `ICliSession`; AGT-5107 (Claude) and AGT-5108 (agy) adopt it.
+- Send now becomes `Steer` (AGT-5106) instead of stop and restart.
+- Card runs accept steer messages while they run: the task server hands the
+  message to the host that runs the attempt, and the host calls
+  `SendFollowUpAsync`. Today a queued steer is deleted when the card completes
+  (`superseded-by-completion`); after this change an undelivered steer is shown
+  as not delivered instead.
+
+## Open points
+
+- Claude: `priority` on raw stdin (verify), and the fleet's Claude Code version.
+- Codex: insertion point of a steered message; the fleet's auth.json sharing (see
+  [provider-terms.md](provider-terms.md)).
+- Antigravity: how the first `session/prompt` resolves when a second one steers.
+- Gemini CLI: steering over ACP is not available; revisit when ACP v2 ships.

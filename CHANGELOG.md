@@ -6,6 +6,10 @@ All notable changes to CodingAgentRunner are recorded here. The format follows
 
 ## [Unreleased]
 
+### Docs
+
+- Documented the [interactive session concept](docs/interactive-sessions.md) and [provider terms research](docs/provider-terms.md).
+
 ## [0.8.0] - 2026-11-02
 
 ### Added

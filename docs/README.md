@@ -14,6 +14,8 @@ code** so project knowledge stays alongside the implementation.
 - **[Why Windows hardening](why-windows-hardening.md)** — the war stories behind each hardening behaviour, and why each ships with a test.
 - **[Process-spawner composition](process-spawner-composition.md)** — decorate a prepared launch while retaining the supported default spawn path.
 - **[Process termination & abort handling](process-termination.md)** — the outcome model (`stopped` vs `completed` vs `failed`), the abort scenarios, process-tree reaping, and the watchdog.
+- **[Interactive sessions](interactive-sessions.md)** covers the proposed steer, queue, and interrupt behavior for follow-up messages.
+- **[Provider terms](provider-terms.md)** records the research on headless sessions, SDKs, and subscription sign-in.
 - **[Voice & messaging](voice-and-messaging.md)** — how to write about the project: plain statements, no marketing language. Read before editing the README, the website, or any user-facing text.
 - **[Workstream](workstream/)** — the project's living state under the Agent Studio Workstream frame: current development state, development signals, system knowledge, decision log, and workstream log.
 
