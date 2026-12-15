@@ -10,7 +10,11 @@ All notable changes to CodingAgentRunner are recorded here. The format follows
 
 - `CliRunner.OpenSessionAsync` opens a session with ordered follow-ups, automatic
   queue draining, interrupt and resume support, and events that preserve the text
-  of undelivered messages. Built-in descriptors use one process per turn.
+  of undelivered messages.
+- Claude Code sessions keep one stream-json process across turns, send native
+  steer and queue messages, and report delivery from Claude's result frames.
+  Stop uses Claude's interrupt request and reads receipts on CLIs that advertise
+  them. A new turn can resume the conversation after process exit.
 
 ### Docs
 

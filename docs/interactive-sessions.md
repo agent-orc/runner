@@ -1,8 +1,8 @@
 # Interactive sessions: follow-up input during a running turn
 
 CAR-30 implements the runner API and the one-process-per-turn fallback. CAR-31
-to CAR-33 cover native transports in this repository. CAC-33 covers the composer
-in coding-agent-chat.
+implements Claude Code sessions over stream-json. CAR-32 and CAR-33 cover the
+other native transports. CAC-33 covers the composer in coding-agent-chat.
 
 ## Goal
 
@@ -43,8 +43,8 @@ delivered.
 Details and sources:
 
 - **Claude Code.** Start `claude -p --input-format stream-json --output-format stream-json --verbose`
-  and keep stdin open. Each line is an `SDKUserMessage`. Documented behaviour: "A
-  message you send during tool calls reaches Claude after those tool calls finish.
+  and keep stdin open. Prompts are `SDKUserMessage` frames. The streaming input
+  guide says "A message you send during tool calls reaches Claude after those tool calls finish.
   Claude then answers it and your earlier message in one response. If the turn
   ends first, Claude starts a new turn for it."
   ([streaming input](https://code.claude.com/docs/en/agent-sdk/streaming-vs-single-mode),
@@ -55,9 +55,11 @@ Details and sources:
   replies off mid-sentence ([PR #1809](https://github.com/agentclientprotocol/claude-agent-acp/pull/1809)).
   The result message lists answered messages in `user_message_uuids` and waiting
   ones in `queued_turn_count`. Resume with `--resume <id>`.
-  Not documented: whether `priority` is honoured on raw CLI stdin. The SDK writes
-  the same message to the same stdin, so it is expected; CAR-31 verifies it with a
-  recorded fixture.
+  Raw-stdin `priority` is **unverified** on Claude Code 2.1.327 (15 December
+  2026). The installed CLI reported no sign-in through `claude auth status`.
+  The runner provisionally enables native steer and queue at 2.1.327 and above.
+  The synthetic transcripts pin the wire shape against the published
+  [Agent SDK 0.3.347 type excerpt](../tests/contracts/claude-agent-sdk/0.3.347.d.ts).
 - **Codex.** `codex app-server` speaks JSON-RPC over stdio: `initialize`,
   `thread/start`, `thread/resume`, `turn/start`, `turn/steer`, `turn/interrupt`,
   and notifications such as `turn/started`, item deltas and `turn/completed`.
@@ -127,7 +129,7 @@ New events on the existing `CliRunEvent` stream:
   Codex steer response, agy prompt response) or it started a turn.
 - `FollowUpDropped(id, text, reason)`: the session ended before delivery.
 
-### One-shot fallback
+### Opening and using a session
 
 `CliRunner.OpenSessionAsync(CliSessionRequest, ct)` opens an idle session. The
 request selects a built-in descriptor, working directory, optional model and
@@ -141,13 +143,61 @@ requires a compatible id and access to the CLI context that holds the history.
 options. It returns a handle whose `TurnId` matches `CliRunEvent.RunId` and whose
 `Completion` yields the terminal `RunEnded` event, including for a failed start.
 A second explicit start while a turn is active throws
-`InvalidOperationException`. Automatic turns reuse the most recent explicit
-turn's launch options and take their text and attachments from the follow-ups.
-Sessions use the shared CLI context by default. When a turn requests a clean
-context, the fallback retains a runner-owned clean home until session close.
-Caller-supplied leases remain caller-owned.
+`InvalidOperationException`. Automatic turns reuse the current launch options and
+take their text and attachments from the follow-ups. Sessions use the shared CLI
+context by default. When a turn requests a clean context, the session retains a
+runner-owned clean home until session close. Caller-supplied leases remain
+caller-owned.
 
-Every built-in descriptor uses the fallback. It advertises `Steer=false`,
+### Claude Code sessions
+
+`OpenSessionAsync` probes `claude --version` before returning capabilities. The
+session opens its process on the first input. It applies the Claude descriptor's
+model, effort, permission mode, and system-prompt extension to the launch.
+Later explicit turns can omit launch options to inherit them, or repeat the
+existing options. Different launch options while the child is open cause
+`InvalidOperationException`. Each message can supply its own attachments.
+Runner-created clean Claude homes start empty and are kept for the session.
+Use Claude's own sign-in in the selected context.
+
+The session writes newline-delimited user frames with a UUID. During an active
+turn, `SendFollowUpAsync` writes `priority: "next"` for `Steer` and
+`priority: "later"` for `Queue`. The session reports acceptance through the
+receipt and emits `FollowUpDelivered` with the actual turn ID when a result
+includes the UUID. It uses `queued_turn_count` to track automatic turns, which
+Claude may combine. Each result completes that turn and leaves stdin open.
+
+Claude sessions advertise `Steer=true`, `SteerPoint=ToolBoundary`,
+`NativeQueue=true`, `Interrupt=true`, and `Resume=true` when the version probe
+reports at least 2.1.327. An older or unknown version uses a runner-managed
+queue and advertises `Steer=false`, `SteerPoint=Unknown`, and
+`NativeQueue=false`. A steer request during one of those turns receives
+`Queued` with `steer-unsupported`. A steer request while idle starts a turn
+and receives `Queued` with `no-active-turn`.
+
+`InterruptAsync` sends the `interrupt` control request and waits for the
+matching control response and turn result. With `interrupt_receipt_v1` in
+`system/init`, the response lists the UUIDs that remain queued in `still_queued`.
+The session reports delivery for UUIDs the interrupted result consumed. It uses
+the result's queue count when the result follows the receipt. When an error
+result arrives first, a subsequent receipt accounts for cancellations.
+`DropQueued=true` clears the runner queue and asks Claude to cancel its queue
+when `interrupt_cancel_queued_v1` is advertised. If the CLI cannot cancel a
+native backlog or fails to complete the interrupt exchange, the runner stops
+the child. An `Interrupt` follow-up submits its text after the interrupted turn.
+
+After process exit the session reports unconfirmed follow-ups with their
+original text. A new explicit turn uses `--resume` with the latest provider
+ID reported by `SessionStarted` when the context still matches. Caller
+cancellation of an active turn, disposal, and idle timeout close the child.
+Native sessions leave quota retries to the caller so accepted input is sent once.
+
+To capture signed-in Claude CLI transcripts of raw-stdin steer, queue, and
+interrupt, run `node scripts/capture-claude-session.mjs` from the repository root.
+
+### One-shot fallback
+
+Codex, Gemini, and the Antigravity descriptors use the fallback. It advertises `Steer=false`,
 `SteerPoint=Unknown`, `NativeQueue=false`, and `Interrupt=true`. `Resume` comes
 from the descriptor. A follow-up accepted with an active turn returns `Queued`.
 When idle, it starts a turn immediately and returns `NewTurn`, or `Queued` with
@@ -161,6 +211,8 @@ The queue drains after clean exit or a deliberate interrupt. If a process fails
 or the turn token cancels it, the fallback reports pending messages as dropped.
 A failed child leaves the session available for an explicit new turn, which can
 resume the last compatible conversation in the same context.
+
+### Cancellation and close
 
 An already-cancelled operation has no effects. The token for `StartTurnAsync`
 also stops its turn if cancelled after the handle is issued. Cancelling a send
@@ -179,8 +231,8 @@ period. Starting, sending to, or interrupting a closed session throws
 Rules:
 
 1. Order is kept. Queued follow-ups go out in the order they arrived.
-2. The session owns the queue. When a turn ends, it sends the queued follow-ups
-   by itself as one message with separators.
+2. The session drains follow-ups automatically. Claude can drain its native
+   queue. The one-shot fallback combines waiting messages with separators.
 3. `Steer` falls back to `Queue` when the CLI cannot steer or no turn is active;
    the receipt names the reason (`steer-unsupported`, `no-active-turn`).
 4. A session survives an idle period (default 15 minutes) and resumes after a
@@ -212,7 +264,8 @@ Rules:
 
 ## Open points
 
-- Claude: `priority` on raw stdin (verify), and the fleet's Claude Code version.
+- Claude: retest raw-stdin `priority` with a signed-in CLI and confirm the
+  minimum version.
 - Codex: insertion point of a steered message; the fleet's auth.json sharing (see
   provider-terms.md).
 - Antigravity: how the first `session/prompt` resolves when a second one steers.

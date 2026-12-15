@@ -81,12 +81,19 @@ internal sealed class CliRunEngine : ICliDriver
     public bool SupportsCleanContext => _descriptor.SupportsCleanContext;
 
     /// <inheritdoc />
-    public CliCleanContextLease AcquireCleanContext()
+    public CliCleanContextLease AcquireCleanContext() => AcquireCleanContext(seedFromUserHome: true);
+
+    // Interactive Claude uses the vendor's sign-in in whichever CLI context
+    // the caller selected. A new isolated home starts without imported files.
+    internal CliCleanContextLease AcquireUnseededCleanContext() => AcquireCleanContext(seedFromUserHome: false);
+
+    private CliCleanContextLease AcquireCleanContext(bool seedFromUserHome)
     {
         if (_descriptor.CleanContext is not { } spec)
             throw new InvalidOperationException($"{CliType} does not support clean contexts.");
 
-        return CleanContextPreparer.PrepareFromSpec(CliType, spec, Home.GetUserHome(), Logger)
+        var userHome = seedFromUserHome ? Home.GetUserHome() : null;
+        return CleanContextPreparer.PrepareFromSpec(CliType, spec, userHome, Logger)
             ?? throw new InvalidOperationException($"Could not prepare a clean context for {CliType}.");
     }
 
@@ -244,14 +251,18 @@ internal sealed class CliRunEngine : ICliDriver
 
     internal async Task<CliRunEvent.RunEnded> RunSessionProcessAsync(
         CliRunRequest request, bool keepStdinOpen, Action<CliRunEvent> publish,
-        Func<RunStopReason> stopReason, CancellationToken ct)
+        Func<RunStopReason> stopReason, CancellationToken ct, ClaudeSessionTransport? claude = null)
     {
-        var session = new SessionProcessRun(keepStdinOpen, publish, stopReason);
+        var session = new SessionProcessRun(keepStdinOpen, publish, stopReason, claude);
         var (_, error) = await StartCoreAsync(request, ct, session).ConfigureAwait(false);
         if (error is not null)
             return new CliRunEvent.RunEnded(RunOutcome.Failed, error, null, 0) { RunId = request.RunId };
         return await session.Completion.Task.ConfigureAwait(false);
     }
+
+    internal Task<(PreparedAttachments? Prepared, string? Error)> PrepareAttachmentsAsync(
+        CliRunRequest request, CancellationToken ct) =>
+        AttachmentPreparation.PrepareAsync(request, Options.AttachmentResolver, Logger, ct);
 
     private async Task<(CliRunInfo? Run, string? Error)> StartCoreAsync(
         CliRunRequest request, CancellationToken ct, SessionProcessRun? session = null)
@@ -283,8 +294,7 @@ internal sealed class CliRunEngine : ICliDriver
             _processes.TryRemove(request.RunId, out _);
         }
 
-        var (preparedAttachments, attachmentError) = await AttachmentPreparation
-            .PrepareAsync(request, Options.AttachmentResolver, Logger, ct)
+        var (preparedAttachments, attachmentError) = await PrepareAttachmentsAsync(request, ct)
             .ConfigureAwait(false);
         if (attachmentError is not null)
             return (null, attachmentError);
@@ -346,12 +356,15 @@ internal sealed class CliRunEngine : ICliDriver
         var model = NormalizeModel(request.Model);
         var thinking = CliThinkingLevels.Normalize(CliType, model, request.ThinkingLevel);
 
-        var launch = _descriptor.BuildLaunch(new CliLaunchContext(launchRequest, _descriptor.GetCliPath(Options), model, thinking, Logger)
+        var context = new CliLaunchContext(launchRequest, _descriptor.GetCliPath(Options), model, thinking, Logger)
         {
             Attachments = attachments,
             ClaudePromptTransport = Options.ClaudePromptTransport,
             LaunchExtensions = request.LaunchExtensions ?? [],
-        });
+        };
+        var launch = session?.Claude is null
+            ? _descriptor.BuildLaunch(context)
+            : BuiltInDescriptors.BuildClaudeLaunch(context, interactive: true);
 
         var psi = new ProcessStartInfo
         {
@@ -507,7 +520,7 @@ internal sealed class CliRunEngine : ICliDriver
         var readToken = info.InterruptResult is null && session is null ? ct : CancellationToken.None;
         info.StdoutReadTask = ReadStreamAsync(request.RunId, child.Stdout, "stdout", info, readToken);
         info.StderrReadTask = ReadStreamAsync(request.RunId, child.Stderr, "stderr", info, readToken);
-        _ = MonitorProcessAsync(request.RunId, process, info, ct);
+        _ = MonitorProcessAsync(request.RunId, process, info, ct, launchRequest.Prompt);
 
         return (run, null);
     }
@@ -529,6 +542,13 @@ internal sealed class CliRunEngine : ICliDriver
                 var silence = Math.Max(0, (DateTime.UtcNow - info.LastStreamedAt).TotalSeconds);
                 info.OutputLog.Append(raw);
                 info.LastStreamedAt = DateTime.UtcNow;
+
+                if (info.Session?.Claude is { } claude)
+                {
+                    if (streamKind == CliStreamKind.Stdout)
+                        claude.Read(raw.Text);
+                    continue;
+                }
 
                 // Interrupt classification — the genuinely new lib behaviour. The library
                 // recognises a stop condition in the raw line (env blocker / quota / ...)
@@ -640,10 +660,13 @@ internal sealed class CliRunEngine : ICliDriver
         return resetAt;
     }
 
-    private async Task MonitorProcessAsync(string runId, Process process, ProcInfo info, CancellationToken ct)
+    private async Task MonitorProcessAsync(string runId, Process process, ProcInfo info, CancellationToken ct,
+        string prompt)
     {
         var session = info.Session;
         var restarted = false;
+        using var writerLifetime = session?.Claude is null ? null : CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var writer = session?.Claude?.WriteAsync(prompt, info.ChildStdin!, writerLifetime!.Token);
         try
         {
             try { await process.WaitForExitAsync(ct).ConfigureAwait(false); }
@@ -774,7 +797,11 @@ internal sealed class CliRunEngine : ICliDriver
                 _quotaRestarts.TryRemove(runId, out _);
                 _processes.TryRemove(new KeyValuePair<string, ProcInfo>(runId, info));
                 try { info.OutputLog.Dispose(); } catch { }
+                if (writerLifetime is not null)
+                    await writerLifetime.CancelAsync().ConfigureAwait(false);
                 ReleaseSessionChild(info);
+                if (writer is not null)
+                    await writer.ConfigureAwait(false);
                 session.Completion.TrySetResult(session.End ?? new CliRunEvent.RunEnded(
                     RunOutcome.Failed, "Process monitoring ended without a result.", null, 0) { RunId = runId });
             }
@@ -1020,9 +1047,10 @@ internal sealed class CliRunEngine : ICliDriver
     }
 
     private sealed class SessionProcessRun(
-        bool keepStdinOpen, Action<CliRunEvent> publish, Func<RunStopReason> stopReason)
+        bool keepStdinOpen, Action<CliRunEvent> publish, Func<RunStopReason> stopReason, ClaudeSessionTransport? claude)
     {
         public bool KeepStdinOpen { get; } = keepStdinOpen;
+        public ClaudeSessionTransport? Claude { get; } = claude;
         public Func<RunStopReason> StopReason { get; } = stopReason;
         public TaskCompletionSource<CliRunEvent.RunEnded> Completion { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
