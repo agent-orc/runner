@@ -224,9 +224,34 @@ reap the whole process tree (no orphaned grandchildren holding file handles), an
 built-in, phase-aware silence watchdog (`RunWatchdog` / `WatchdogPolicy`) you attach
 in one line.
 
-The proposed session lifecycle covers steering, queuing, and interrupting
-follow-up messages. See [Interactive sessions](interactive-sessions.md).
-The research on supported interfaces and sign-in is in [Provider terms](provider-terms.md).
+Open a session with `CliRunner.OpenSessionAsync(CliSessionRequest)` to submit
+follow-ups while a turn is running. The built-in descriptors use one process per
+turn. The session owns the follow-up queue and passes the last compatible CLI
+conversation id to the next launch when the descriptor supports resume. It waits
+for process exit and cleanup before launching the next turn.
+
+```csharp
+using CodingAgentRunner.Model;
+using CodingAgentRunner.Sessions;
+
+await using var session = await runner.OpenSessionAsync(new CliSessionRequest
+{
+    CliType = CliTypes.Codex,
+    WorkingDirectory = repo,
+});
+var turn = await session.StartTurnAsync(new CliTurnInput("Refactor the parser."));
+var receipt = await session.SendFollowUpAsync(new CliFollowUp(
+    "message-2", "Keep the public types.", FollowUpMode.Queue));
+```
+
+Read `session.Events` for both turn output and the acceptance, delivery, or drop
+of each follow-up. The process engine has a separate launch mode that keeps
+stdin open and serializes line writes for interactive transports. The built-in
+fallback uses the descriptor's one-shot prompt transport.
+
+The [Runner API](interactive-sessions.md#runner-api) defines receipts, cancellation,
+and resume. The research on supported interfaces and sign-in is in
+[Provider terms](provider-terms.md).
 
 ### Quota
 A per-CLI `IQuotaProbe` contract plus a `QuotaService` that caches the remaining
