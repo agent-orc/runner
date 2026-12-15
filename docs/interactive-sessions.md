@@ -22,7 +22,7 @@ delivered.
 ## Today (runner 0.8.0)
 
 - One process per turn. The prompt goes in through argv or one stdin payload,
-  and stdin is closed right after it ([`Execution/CliRunEngine.cs`](../src/CodingAgentRunner/Execution/CliRunEngine.cs), the `finally`
+  and stdin is closed right after it (`Execution/CliRunEngine.cs`, the `finally`
   around the stdin write).
 - `ICliDriver.SendInput` writes to that closed stdin, so it has no effect.
 - `ICliDriver.Stop` ends the process (SIGINT for agy on Linux, then kill).
@@ -97,7 +97,7 @@ The runner speaks these protocols directly:
 - The SDK type definitions and the app-server JSON schema serve as contracts:
   tests check the runner's messages against them.
 
-## Proposed runner API
+## Runner API
 
 ```csharp
 public interface ICliSession : IAsyncDisposable
@@ -164,6 +164,6 @@ Rules:
 
 - Claude: `priority` on raw stdin (verify), and the fleet's Claude Code version.
 - Codex: insertion point of a steered message; the fleet's auth.json sharing (see
-  [provider-terms.md](provider-terms.md)).
+  provider-terms.md).
 - Antigravity: how the first `session/prompt` resolves when a second one steers.
 - Gemini CLI: steering over ACP is not available; revisit when ACP v2 ships.

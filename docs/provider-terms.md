@@ -15,7 +15,7 @@ and in a product.
 | Product; customer signs in to the unmodified CLI on infrastructure the customer controls | Allowed for the unmodified binary; not for an Agent SDK app offering claude.ai login without approval | Unclear, leaning allowed; minting tokens for a paid app needs partner approval | Unclear, leaning allowed |
 | Product hosting the CLI on our servers with customer subscriptions | Allowed under the Commercial Terms for the unmodified binary, each user with own credentials; unclear whether a persisted token in a hosted sandbox counts as "store" | Not allowed without OpenAI approval | Unclear, high risk |
 
-The planned session runtime drives the unmodified official binaries
+What follows for the runner: it drives the unmodified official binaries
 (`claude`, `codex app-server`, `agy acp`) and leaves sign-in to the vendor's own
 flow. It does not read, copy or forward credentials.
 
