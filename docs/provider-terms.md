@@ -1,3 +1,8 @@
+---
+tags: [security, dossiers-and-documentation, execution-and-runner, guideline, privacy, docs]
+taggingStatus: tagged
+---
+
 # Provider terms for sessions, SDKs and subscriptions
 
 Status: research of 15 December 2026, not legal advice. Quotes come from the
