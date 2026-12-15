@@ -8,7 +8,7 @@ namespace CodingAgentRunner.Sessions;
 internal abstract class CliSessionBase : ICliSession
 {
     private readonly object _gate = new();
-    private readonly Queue<CliFollowUp> _queue = new();
+    private readonly LinkedList<PendingFollowUp> _queue = new();
     private readonly Channel<CliRunEvent> _events = Channel.CreateUnbounded<CliRunEvent>(
         new UnboundedChannelOptions { SingleReader = true, SingleWriter = true });
     private readonly TaskCompletionSource _closedCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -47,8 +47,8 @@ internal abstract class CliSessionBase : ICliSession
             if (_active is not null)
                 throw new InvalidOperationException("A turn is already active. Send a follow-up to add input.");
 
-            _turnOptions = input with { Prompt = "", Attachments = null };
-            var turn = StartTurn(input, [], ct);
+            _turnOptions = ResolveTurnOptions(input);
+            var turn = StartTurn(_turnOptions with { Prompt = input.Prompt, Attachments = input.Attachments?.ToArray() }, [], ct);
             return Task.FromResult(new CliTurnHandle(turn.Id, turn.Completion.Task));
         }
     }
@@ -71,11 +71,14 @@ internal abstract class CliSessionBase : ICliSession
             if (followUp.Mode == FollowUpMode.Steer)
             {
                 if (active is not null && Capabilities.Steer && !active.Token.IsCancellationRequested
-                    && TryEnqueueSteer(active.Id, followUp))
+                    && !active.Finishing && PrepareSteer(active.Id, followUp) is { } send)
                 {
-                    active.UnconfirmedSteers.Add(followUp);
-                    Accept(followUp, FollowUpDelivery.Steered);
-                    return Task.FromResult(new FollowUpReceipt(followUp.Id, FollowUpDelivery.Steered, null));
+                    // Reserve the original queue position before the RPC is sent. A
+                    // rejection must not move this input behind later submissions.
+                    var pending = _queue.AddLast(new PendingFollowUp(followUp) { Steering = true });
+                    var receiving = ResolveSteerAsync(active.Steers, active.Id, pending, send);
+                    active.Steers = receiving;
+                    return receiving;
                 }
 
                 delivery = FollowUpDelivery.Queued;
@@ -87,7 +90,7 @@ internal abstract class CliSessionBase : ICliSession
                 throw new NotSupportedException("This session cannot interrupt its active turn.");
             }
 
-            _queue.Enqueue(followUp);
+            _queue.AddLast(new PendingFollowUp(followUp));
             Accept(followUp, delivery);
             if (active is null)
                 DrainQueue();
@@ -123,21 +126,57 @@ internal abstract class CliSessionBase : ICliSession
         return new ValueTask(_closedCompletion.Task);
     }
 
-    // The transport can enqueue a steer for its writer without blocking or calling back
-    // inline. Call AcknowledgeSteer when the CLI confirms delivery.
-    protected virtual bool TryEnqueueSteer(string turnId, CliFollowUp followUp) => false;
+    protected virtual CliTurnInput ResolveTurnOptions(CliTurnInput input) =>
+        input with { Prompt = "", Attachments = null };
 
-    protected void AcknowledgeSteer(string turnId, string followUpId)
+    // The delegate returns a fallback reason, or null on confirmed delivery.
+    protected virtual Func<Task<string?>>? PrepareSteer(string turnId, CliFollowUp followUp) => null;
+
+    protected virtual bool DrainAfterFailure(CliRunEvent.RunEnded end) => false;
+
+    private async Task<FollowUpReceipt> ResolveSteerAsync(Task previous, string turnId,
+        LinkedListNode<PendingFollowUp> pending, Func<Task<string?>> send)
     {
+        await previous.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        var followUp = pending.Value.FollowUp;
+        string? reason;
+        try
+        {
+            reason = await send().ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // A broken pipe or missing reply leaves delivery uncertain. Retrying
+            // could duplicate an input the CLI already accepted.
+            lock (_gate)
+            {
+                _queue.Remove(pending);
+                var dropped = pending.Value.DropReason ?? _closeReason ?? "steer-unconfirmed";
+                Drop(followUp, dropped);
+                return new FollowUpReceipt(followUp.Id, FollowUpDelivery.Dropped, dropped);
+            }
+        }
+
         lock (_gate)
         {
-            if (_active is not { } turn || turn.Id != turnId)
-                return;
-            var index = turn.UnconfirmedSteers.FindIndex(followUp => followUp.Id == followUpId);
-            if (index < 0)
-                return;
-            turn.UnconfirmedSteers.RemoveAt(index);
-            Deliver(followUpId, turnId);
+            pending.Value.Steering = false;
+            if (reason is null)
+            {
+                _queue.Remove(pending);
+                Accept(followUp, FollowUpDelivery.Steered);
+                Deliver(followUp.Id, turnId);
+                return new FollowUpReceipt(followUp.Id, FollowUpDelivery.Steered, null);
+            }
+
+            if (pending.Value.DropReason is { } dropReason)
+            {
+                _queue.Remove(pending);
+                Drop(followUp, dropReason);
+                return new FollowUpReceipt(followUp.Id, FollowUpDelivery.Dropped, dropReason);
+            }
+
+            Accept(followUp, FollowUpDelivery.Queued);
+            return new FollowUpReceipt(followUp.Id, FollowUpDelivery.Queued, reason);
         }
     }
 
@@ -164,7 +203,7 @@ internal abstract class CliSessionBase : ICliSession
 
     private void DrainQueue()
     {
-        var batch = _queue.ToArray();
+        var batch = _queue.Select(pending => pending.FollowUp).ToArray();
         _queue.Clear();
         var input = _turnOptions with
         {
@@ -193,6 +232,14 @@ internal abstract class CliSessionBase : ICliSession
             end = new CliRunEvent.RunEnded(RunOutcome.Failed, ex.Message, null, 0) { RunId = turn.Id };
         }
 
+        Task steers;
+        lock (_gate)
+        {
+            turn.Finishing = true;
+            steers = turn.Steers;
+        }
+        await steers.ConfigureAwait(false);
+
         Task? stop;
         lock (_gate)
         {
@@ -206,9 +253,9 @@ internal abstract class CliSessionBase : ICliSession
                 RunOutcome.Stopped => end.Reason == nameof(RunStopReason.Cancelled) ? "cancelled" : "interrupted",
                 _ => "process-exited",
             });
-            foreach (var followUp in turn.UnconfirmedBatch.Concat(turn.UnconfirmedSteers))
+            foreach (var followUp in turn.UnconfirmedBatch)
                 Drop(followUp, reason);
-            if (end.Outcome == RunOutcome.Failed
+            if ((end.Outcome == RunOutcome.Failed && !DrainAfterFailure(end))
                 || end is { Outcome: RunOutcome.Stopped, Reason: nameof(RunStopReason.Cancelled) })
                 DropQueue(reason);
 
@@ -259,8 +306,18 @@ internal abstract class CliSessionBase : ICliSession
 
     private void DropQueue(string reason)
     {
-        while (_queue.TryDequeue(out var followUp))
-            Drop(followUp, reason);
+        for (var entry = _queue.First; entry is not null;)
+        {
+            var next = entry.Next;
+            if (entry.Value.Steering)
+                entry.Value.DropReason ??= reason;
+            else
+            {
+                Drop(entry.Value.FollowUp, reason);
+                _queue.Remove(entry);
+            }
+            entry = next;
+        }
     }
 
     private void ArmIdleTimer()
@@ -320,6 +377,13 @@ internal abstract class CliSessionBase : ICliSession
         }
     }
 
+    private sealed class PendingFollowUp(CliFollowUp followUp)
+    {
+        public CliFollowUp FollowUp { get; } = followUp;
+        public bool Steering { get; set; }
+        public string? DropReason { get; set; }
+    }
+
     private sealed class Turn(CancellationToken ct, IReadOnlyList<CliFollowUp> batch) : IDisposable
     {
         private readonly CancellationTokenSource _cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -333,7 +397,8 @@ internal abstract class CliSessionBase : ICliSession
         public Task? StopTask { get; private set; }
         public bool ProcessStarted { get; set; }
         public IReadOnlyList<CliFollowUp> UnconfirmedBatch { get; set; } = batch;
-        public List<CliFollowUp> UnconfirmedSteers { get; } = [];
+        public bool Finishing { get; set; }
+        public Task Steers { get; set; } = Task.CompletedTask;
 
         public void Stop(RunStopReason reason)
         {

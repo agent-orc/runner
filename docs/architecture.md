@@ -226,11 +226,13 @@ in one line.
 
 Open a session with `CliRunner.OpenSessionAsync(CliSessionRequest)` to submit
 follow-ups while a turn is running. Claude keeps a stream-json process open
-across turns and uses the CLI's queue and interrupt request. Codex, Gemini, and
-Antigravity use one process per turn. The fallback session owns the queue and
-waits for process exit and cleanup before launching the next turn. Sessions
-pass the last compatible CLI conversation id to a new process when the
-descriptor supports resume.
+across turns and uses the CLI's queue and interrupt request. Codex 0.99.0 and
+newer keep one app-server process and use `turn/steer`, `turn/interrupt`, and
+`thread/resume` on the session's thread. Codex starts queued input after
+`turn/completed`. Older Codex versions, Gemini, and Antigravity use one process
+per turn. The fallback session owns the queue and waits for process exit and
+cleanup before launching the next turn. Sessions pass the last compatible CLI
+conversation ID to a new process when the descriptor supports resume.
 
 ```csharp
 using CodingAgentRunner.Model;

@@ -15,6 +15,9 @@ All notable changes to CodingAgentRunner are recorded here. The format follows
   steer and queue messages, and report delivery from Claude's result frames.
   Stop uses Claude's interrupt request and reads receipts on CLIs that advertise
   them. A new turn can resume the conversation after process exit.
+- Codex sessions keep one app-server process on Codex 0.99.0 and newer. Follow-ups
+  steer the active turn or start the next one from the queue. Stop interrupts the
+  current turn, and a replacement process can resume the same thread.
 
 ### Docs
 

@@ -103,7 +103,7 @@ public sealed class CodexCliModelDiscovery : ICliModelDiscovery
     public async Task<CliModelCatalog> DiscoverAsync(CancellationToken ct = default)
     {
         var executable = _options.CodexPath ?? "codex";
-        var version = await DiscoverVersionAsync(executable, ct).ConfigureAwait(false);
+        var version = await ProbeVersionAsync(executable, _options, ct).ConfigureAwait(false);
 
         try
         {
@@ -227,12 +227,13 @@ public sealed class CodexCliModelDiscovery : ICliModelDiscovery
             .ToList();
     }
 
-    private async Task<string?> DiscoverVersionAsync(string executable, CancellationToken cancellationToken)
+    internal static async Task<string?> ProbeVersionAsync(string executable, CliOptions options,
+        CancellationToken cancellationToken, string? workingDirectory = null)
     {
         try
         {
             var result = await CliModelDiscoveryProcess.RunAsync(
-                executable, ["--version"], _options, cancellationToken).ConfigureAwait(false);
+                executable, ["--version"], options, cancellationToken, workingDirectory).ConfigureAwait(false);
             if (result.ExitCode != 0) return null;
             return ParseVersion(string.IsNullOrWhiteSpace(result.Stdout) ? result.Stderr : result.Stdout);
         }
@@ -428,11 +429,13 @@ internal static class CliModelDiscoveryProcess
         string executable,
         IReadOnlyList<string> argv,
         CliOptions options,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? workingDirectory = null)
     {
         var startInfo = new ProcessStartInfo
         {
             FileName = BinaryResolver.Resolve(executable),
+            WorkingDirectory = workingDirectory ?? "",
             RedirectStandardInput = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,

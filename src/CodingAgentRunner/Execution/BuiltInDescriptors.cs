@@ -131,9 +131,7 @@ internal static class BuiltInDescriptors
         var argv = new List<string> { "exec", "--experimental-json" };
         foreach (var flag in CliPermissionFlags.For(CliTypes.Codex, r.PermissionMode)) argv.Add(flag);
         if (!string.IsNullOrWhiteSpace(ctx.ResolvedModel)) { argv.Add("-m"); argv.Add(ctx.ResolvedModel!); }
-        foreach (var flag in CliReasoningFlags.For(CliTypes.Codex, ctx.ResolvedModel, ctx.ResolvedThinkingLevel)) argv.Add(flag);
-        if (r.Tuning is { Count: > 0 })
-            foreach (var kv in r.Tuning) { argv.Add("-c"); argv.Add($"{kv.Key}={kv.Value}"); }
+        AddCodexConfiguration(argv, ctx);
         foreach (var attachment in ctx.Attachments.Where(IsImage))
         {
             argv.Add("--image");
@@ -152,6 +150,33 @@ internal static class BuiltInDescriptors
             StdinPayload = string.IsNullOrEmpty(r.Prompt) ? null : r.Prompt,
             NormalizedModel = ctx.ResolvedModel,
         };
+    }
+
+    internal static LaunchSpec BuildCodexAppServerLaunch(CliLaunchContext ctx)
+    {
+        var argv = new List<string> { "app-server" };
+        if (CliPermissionFlags.CodexSandbox(ctx.Request.PermissionMode) is { } sandbox)
+        {
+            argv.AddRange(["-c", $"sandbox_mode=\"{sandbox}\"", "-c", "approval_policy=\"never\""]);
+        }
+        if (ctx.ResolvedModel is { } model)
+            argv.AddRange(["-c", $"model={System.Text.Json.JsonSerializer.Serialize(model)}"]);
+        AddCodexConfiguration(argv, ctx);
+        return new LaunchSpec
+        {
+            Executable = SafeResolve(ctx.CliPath),
+            Argv = argv,
+            WorkingDirectory = ctx.Request.WorkingDirectory,
+            NormalizedModel = ctx.ResolvedModel,
+        };
+    }
+
+    private static void AddCodexConfiguration(List<string> argv, CliLaunchContext ctx)
+    {
+        argv.AddRange(CliReasoningFlags.For(CliTypes.Codex, ctx.ResolvedModel, ctx.ResolvedThinkingLevel));
+        if (ctx.Request.Tuning is { } tuning)
+            foreach (var (key, value) in tuning)
+                argv.AddRange(["-c", $"{key}={value}"]);
     }
 
     // ── Gemini (deprecated, shared-only) ────────────────────────────────
@@ -307,7 +332,7 @@ internal static class BuiltInDescriptors
         return File.Exists(candidate) ? candidate : "agy";
     }
 
-    private static bool IsImage(ResolvedAttachment attachment)
+    internal static bool IsImage(ResolvedAttachment attachment)
     {
         if (attachment.MediaType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true)
             return true;

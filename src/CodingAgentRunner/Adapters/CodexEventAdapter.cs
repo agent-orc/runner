@@ -168,6 +168,50 @@ public static class CodexEventAdapter
         }
     }
 
+    internal static CliRunEvent? MapAppServerItem(JsonElement item, string runId, bool completed, bool streamed)
+    {
+        var type = item.GetProperty("type").GetString();
+        if (type == "reasoning")
+            return new CliRunEvent.Heartbeat { RunId = runId };
+        if (type == "agentMessage")
+            return completed && !streamed && item.GetProperty("text").GetString() is { Length: > 0 } text
+                ? new CliRunEvent.OutputDelta(text) { RunId = runId }
+                : null;
+
+        var name = type switch
+        {
+            "commandExecution" => "command_execution",
+            "fileChange" => "file_change",
+            "mcpToolCall" => "mcp_tool_call",
+            "dynamicToolCall" => "dynamic_tool_call",
+            "collabAgentToolCall" => "collab_tool_call",
+            "webSearch" => "web_search",
+            "imageView" => "image_view",
+            "imageGeneration" => "image_generation",
+            "sleep" => "sleep",
+            _ => null,
+        };
+        if (name is null)
+            return null;
+
+        var argument = ItemArgument(item);
+        if (!completed)
+            return new CliRunEvent.ToolStarted(name, argument) { RunId = runId };
+
+        var failed = item.TryGetProperty("status", out var status) && status.GetString() is "failed" or "declined";
+        var output = item.TryGetProperty("aggregatedOutput", out var aggregate) ? aggregate.GetString() : null;
+        return new CliRunEvent.ToolCompleted(name, failed, Truncate(output?.Split('\n', 2)[0] ?? argument, 200))
+            { RunId = runId };
+    }
+
+    internal static CliRunEvent? MapAppServerPlan(JsonElement parameters, string runId) =>
+        TryReadPlan(parameters, out var items)
+            ? new CliRunEvent.PlanUpdated("codex/update_plan", items) { RunId = runId }
+            : null;
+
+    internal static string FormatAppServerUsage(JsonElement usage) =>
+        FormatUsage(usage, "inputTokens", "cachedInputTokens", "outputTokens", "reasoningOutputTokens");
+
     /// <summary>
     /// Recognise Codex stderr warnings that should surface as typed diagnostics
     /// instead of prose. The parser is deliberately conservative: only the known
@@ -282,25 +326,16 @@ public static class CodexEventAdapter
             return ("agent_message", "agent_message", text);
         }
 
-        // Tool-like items: command_call, file_change, web_search, etc.
-        // Fall back to the type string as the tool name.
-        if (!string.IsNullOrEmpty(itemType))
-        {
-            string? arg = null;
-            // `tool` and `agent_name` come last and serve the multi-agent items
-            // (collab_tool_call, agent_spawn): without them a delegated subtask
-            // reports no argument, which hides which agent ran.
-            foreach (var key in new[] { "command", "file_path", "path", "query", "url", "tool", "agent_name" })
-            {
-                if (item.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String)
-                {
-                    arg = v.GetString();
-                    break;
-                }
-            }
-            return ("tool", itemType!, arg);
-        }
-        return ("other", "item", null);
+        return string.IsNullOrEmpty(itemType) ? ("other", "item", null) : ("tool", itemType, ItemArgument(item));
+    }
+
+    private static string? ItemArgument(JsonElement item)
+    {
+        // The last two fields identify delegated tools and agents.
+        foreach (var key in new[] { "command", "file_path", "path", "query", "url", "tool", "agent_name" })
+            if (item.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String)
+                return value.GetString();
+        return null;
     }
 
     /// <summary>
@@ -315,8 +350,13 @@ public static class CodexEventAdapter
         if (!root.TryGetProperty("item", out var item) || item.ValueKind != JsonValueKind.Object) return false;
         var itemType = item.TryGetProperty("type", out var ity) ? ity.GetString() : null;
         if (!string.Equals(itemType, "update_plan", StringComparison.Ordinal)) return false;
-        if (!item.TryGetProperty("plan", out var plan) || plan.ValueKind != JsonValueKind.Array) return false;
+        return TryReadPlan(item, out items);
+    }
 
+    private static bool TryReadPlan(JsonElement source, out IReadOnlyList<PlanFrameItem> items)
+    {
+        items = [];
+        if (!source.TryGetProperty("plan", out var plan) || plan.ValueKind != JsonValueKind.Array) return false;
         var list = new List<PlanFrameItem>();
         foreach (var entry in plan.EnumerateArray())
         {
@@ -388,13 +428,12 @@ public static class CodexEventAdapter
         }
     }
 
-    private static string FormatUsage(JsonElement usage)
+    private static string FormatUsage(JsonElement usage, string input = "input_tokens", string cached = "cached_input_tokens",
+        string output = "output_tokens", string reasoning = "reasoning_output_tokens")
     {
-        var input = usage.TryGetProperty("input_tokens", out var i) && i.TryGetInt64(out var iv) ? iv : 0;
-        var cached = usage.TryGetProperty("cached_input_tokens", out var c) && c.TryGetInt64(out var cv) ? cv : 0;
-        var output = usage.TryGetProperty("output_tokens", out var o) && o.TryGetInt64(out var ov) ? ov : 0;
-        var reasoning = usage.TryGetProperty("reasoning_output_tokens", out var r) && r.TryGetInt64(out var rv) ? rv : 0;
-        return $"input={input} cached={cached} output={output} reasoning={reasoning}";
+        long Read(string key) => usage.TryGetProperty(key, out var value)
+            && value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var count) ? count : 0;
+        return $"input={Read(input)} cached={Read(cached)} output={Read(output)} reasoning={Read(reasoning)}";
     }
 
     private static string? Truncate(string? s, int max)

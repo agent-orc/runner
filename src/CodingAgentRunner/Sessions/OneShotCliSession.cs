@@ -29,7 +29,9 @@ internal sealed class OneShotCliSession : CliSessionBase
         var context = input.CleanContextLease;
         if (context is null && CliContextModes.Normalize(input.ContextMode) == CliContextModes.Clean
             && _engine.SupportsCleanContext)
-            context = _ownedContext ??= _engine.AcquireCleanContext();
+            context = _ownedContext ??= _engine.CliType == CliTypes.Codex
+                ? _engine.AcquireUnseededCleanContext()
+                : _engine.AcquireCleanContext();
 
         var resumeId = _initialResumeAvailable ? _request.ResumeSessionId
             : _resume is { } resume && ReferenceEquals(resume.Context, context) ? resume.Id : null;

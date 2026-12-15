@@ -404,6 +404,9 @@ public sealed class CliSessionTests
 
         public CliSpawn Spawn(ProcessStartInfo startInfo)
         {
+            if (startInfo.ArgumentList.SequenceEqual(["--version"]))
+                return CodexSessionTestProcess.SpawnVersion(startInfo, "0.98.0");
+
             var index = Interlocked.Increment(ref _spawnCount);
             var step = _steps[index - 1];
             startInfo.Environment.TryGetValue("CODEX_HOME", out var cleanHome);

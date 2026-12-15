@@ -6,8 +6,8 @@ taggingStatus: tagged
 # Interactive sessions: follow-up input during a running turn
 
 CAR-30 implements the runner API and the one-process-per-turn fallback. CAR-31
-implements Claude Code sessions over stream-json. CAR-32 and CAR-33 cover the
-other native transports. CAC-33 covers the composer in coding-agent-chat.
+implements Claude Code sessions over stream-json. CAR-32 adds Codex sessions
+over app-server. CAR-33 covers the remaining providers. CAC-33 covers the composer in coding-agent-chat.
 
 ## Goal
 
@@ -16,7 +16,7 @@ in the best way its CLI supports, and nobody has to press Send a second time:
 
 | Mode | Meaning |
 |---|---|
-| `Steer` | The message goes into the running turn. The agent reads it at the next safe point, for example after its current tool call. |
+| `Steer` | The message goes into the running turn. The provider controls when the model reads it. |
 | `Queue` | The message waits until the turn ends and then starts the next turn by itself. |
 | `Interrupt` | The running turn stops now, then the message starts the next turn. |
 
@@ -74,7 +74,7 @@ Details and sources:
   [PR #10821](https://github.com/openai/codex/pull/10821)). The Codex TUI uses the
   same split since 0.98.0: Enter steers a running task, Tab queues. The TypeScript
   SDK has no steer; the Python SDK exposes `TurnHandle.steer()` on top of the
-  app-server. Not documented: where in the turn the steered input lands.
+  app-server. The runner's [Codex session](#codex-sessions) uses the wire protocol directly.
 - **Antigravity.** `agy acp` speaks Agent Client Protocol v1 over stdio
   (`initialize`, `session/new`, `session/load`, `session/prompt`, `session/cancel`).
   The 1.5.0 changelog (4 Nov 2026) adds "steering a running turn by sending
@@ -200,9 +200,66 @@ Native sessions leave quota retries to the caller so accepted input is sent once
 To capture signed-in Claude CLI transcripts of raw-stdin steer, queue, and
 interrupt, run `node scripts/capture-claude-session.mjs` from the repository root.
 
+### Codex sessions
+
+`OpenSessionAsync` probes `codex --version` through the configured process
+spawner. Codex 0.99.0 and newer advertise `Steer=true`,
+`SteerPoint=ModelCall`, `NativeQueue=false`, `Interrupt=true`, and `Resume=true`.
+Older or unrecognized versions use the one-process-per-turn fallback. They
+report `steer-unsupported` for steer requests during a running turn.
+
+The first input opens one `codex app-server` child over stdio. The runner sends
+`initialize` and `initialized`, then `thread/start` for a new conversation or
+`thread/resume` for a supplied provider ID. Each turn uses `turn/start` on that
+thread. `SessionStarted.SessionId` contains the provider thread ID. A resume
+reply with a missing or different thread ID fails before sending the prompt.
+The next explicit turn after process exit opens a replacement child and
+resumes that thread. After idle close, open a new session with the exposed ID as
+`ResumeSessionId` and the same CLI context. The runner reports an interrupted
+connection as a failed turn and preserves the text of undelivered follow-ups in
+`FollowUpDropped` events.
+
+The turn that opens the thread selects the descriptor's model, reasoning
+effort, sandbox, and approval policy for the session process. The default unattended approval
+policy is `never`. Codex `Tuning` supplies config overrides such as
+`approval_policy`, and `Custom` permission mode defers sandbox and approval
+settings to Codex configuration. Later explicit turns can omit launch options
+to inherit them or repeat the originals. Different launch options throw
+`InvalidOperationException`. Each message can supply its own attachments.
+Runner-created clean Codex homes start empty, including on the fallback path.
+Use Codex's own sign-in in the selected context.
+
+`Steer` sends `turn/steer` with the thread ID and the CLI turn ID as
+`expectedTurnId`. The successful reply confirms the turn ID and produces a
+`Steered` receipt and `FollowUpDelivered` on the running turn. If that turn
+has ended or has yet to be acknowledged, the follow-up goes into the runner
+queue with `no-active-turn`.
+Other explicit steer rejections fall back with `steer-rejected`. A follow-up
+keeps its original position among queued messages. If the turn ends during
+attachment resolution for a steer, the session cancels that attempt and waits
+for it to finish before resolving the attachment for the queued turn. If the connection fails
+before Codex confirms a steer, the session reports `steer-unconfirmed` and
+preserves the text in `FollowUpDropped`.
+
+`Queue` waits for `turn/completed`, then starts the next turn with the waiting
+messages joined by `\n\n---\n\n`. A completion frame with a non-terminal
+status fails the turn and reports pending messages as undelivered.
+`InterruptAsync` and an interrupt follow-up
+send `turn/interrupt` with the current thread and CLI turn IDs. Stop waits for
+the terminal notification and keeps a responsive child available for later
+turns. A timed-out interrupt closes the child so the next turn can resume the
+thread in a replacement process.
+
+On 15 December 2026, Codex 0.166.0 acknowledged `turn/steer` and emitted the
+steered `userMessage` while `sleep 5` was still running. The command finished
+about 4.8 seconds later. The first model response after it contained the
+requested marker, `CARSTEER`, and both inputs shared one turn ID. In that run
+Codex accepted the input during the tool call and applied it at the next model
+call. [Recorded transcript](../tests/fixtures/codex/steer.recorded.jsonl)
+
 ### One-shot fallback
 
-Codex, Gemini, and the Antigravity descriptors use the fallback. It advertises `Steer=false`,
+Gemini, the Antigravity descriptors, and older Codex versions use the fallback. It advertises `Steer=false`,
 `SteerPoint=Unknown`, `NativeQueue=false`, and `Interrupt=true`. `Resume` comes
 from the descriptor. A follow-up accepted with an active turn returns `Queued`.
 When idle, it starts a turn immediately and returns `NewTurn`, or `Queued` with
@@ -237,11 +294,12 @@ Rules:
 
 1. Order is kept. Queued follow-ups go out in the order they arrived.
 2. The session drains follow-ups automatically. Claude can drain its native
-   queue. The one-shot fallback combines waiting messages with separators.
+   queue. Codex and the one-shot fallback join waiting messages with separators.
 3. `Steer` falls back to `Queue` when the CLI cannot steer or no turn is active;
    the receipt names the reason (`steer-unsupported`, `no-active-turn`).
-4. A session survives an idle period (default 15 minutes) and resumes after a
-   crash: Claude `--resume`, Codex `thread/resume`, agy `session/load`.
+4. Idle sessions stay open for 15 minutes by default. Resume uses the provider
+   conversation ID through Claude `--resume`, Codex `thread/resume`, or the
+   provider's corresponding operation.
 5. The one-shot `CliRunner` API stays unchanged for callers that do not need
    sessions.
 
@@ -271,7 +329,6 @@ Rules:
 
 - Claude: retest raw-stdin `priority` with a signed-in CLI and confirm the
   minimum version.
-- Codex: insertion point of a steered message; the fleet's auth.json sharing (see
-  provider-terms.md).
+- Codex: fleet sign-in configuration (see [provider terms](provider-terms.md)).
 - Antigravity: how the first `session/prompt` resolves when a second one steers.
 - Gemini CLI: steering over ACP is not available; revisit when ACP v2 ships.

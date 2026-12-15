@@ -235,12 +235,64 @@ internal sealed class CliRunEngine : ICliDriver
         });
     }
 
-    private Task<ChildHandle> SpawnChildAsync(ProcessStartInfo psi)
+    private ChildHandle SpawnChild(ProcessStartInfo psi)
     {
         // A consumer can decorate CAR's default through CliProcessSpawner, while a
         // custom spawner (for example a Windows PTY) still owns its launch mechanism.
         var s = (Options.Spawner ?? CliProcessSpawner.Default).Spawn(psi);
-        return Task.FromResult(new ChildHandle(s.Process, s.Stdin, s.Stdout, s.Stderr, s.KillOverride));
+        return new ChildHandle(s.Process, s.Stdin, s.Stdout, s.Stderr, s.KillOverride);
+    }
+
+    private ProcessStartInfo PrepareStartInfo(CliRunRequest request, LaunchSpec launch,
+        CliCleanContextLease? activeCleanContext, bool redirectStdin)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = launch.Executable,
+            WorkingDirectory = request.WorkingDirectory,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        foreach (var a in launch.Argv) psi.ArgumentList.Add(a);
+
+        psi.RedirectStandardInput = redirectStdin;
+
+        EnvironmentHardening.Apply(psi, Options.Hardening, Options.EnvironmentOverrides);
+        if (request.ExtraEnvironment is not null)
+            foreach (var kv in request.ExtraEnvironment) psi.Environment[kv.Key] = kv.Value;
+        foreach (var kv in launch.EnvironmentOverrides) psi.Environment[kv.Key] = kv.Value;
+
+        if (activeCleanContext != null)
+        {
+            foreach (var kv in activeCleanContext.EnvOverrides) psi.Environment[kv.Key] = kv.Value;
+            Logger.LogInformation("{Cli} clean context for {RunId}: isolated home at {Home}", CliType, request.RunId, activeCleanContext.TempHome);
+        }
+
+        AgentGitCommandGuard.Apply(psi, Options.GitGuard, Options.AllowAgentGitMutation, Logger);
+
+        return psi;
+    }
+
+    internal ChildHandle SpawnCodexAppServer(CliRunRequest request)
+    {
+        ValidateLaunchOptions(request);
+        var model = NormalizeModel(request.Model);
+        var thinking = CliThinkingLevels.Normalize(CliType, model, request.ThinkingLevel);
+        var launch = BuiltInDescriptors.BuildCodexAppServerLaunch(
+            new CliLaunchContext(request, GetCliPath(), model, thinking, Logger));
+        return SpawnChild(PrepareStartInfo(request, launch, request.CleanContextLease, redirectStdin: true));
+    }
+
+    internal async Task ReleaseSessionChildAsync(ChildHandle child, RunStopReason reason)
+    {
+        try
+        {
+            StopSessionChild(child, reason);
+            await AwaitSessionExitAsync(child.Process).ConfigureAwait(false);
+        }
+        finally { DisposeSessionChild(child); }
     }
 
     // ── Start ───────────────────────────────────────────────────────────
@@ -264,6 +316,28 @@ internal sealed class CliRunEngine : ICliDriver
         CliRunRequest request, CancellationToken ct) =>
         AttachmentPreparation.PrepareAsync(request, Options.AttachmentResolver, Logger, ct);
 
+    internal void ValidateLaunchOptions(CliRunRequest request)
+    {
+        if (LaunchOptionsError(request) is { } error)
+            throw new InvalidOperationException(error);
+    }
+
+    private string? LaunchOptionsError(CliRunRequest request)
+    {
+        if (request.Tuning is not null)
+            foreach (var kv in request.Tuning)
+                if (string.IsNullOrWhiteSpace(kv.Key))
+                    return "Tuning keys cannot be empty.";
+        if (request.CleanContextLease is { } suppliedLease)
+        {
+            if (suppliedLease.IsDisposed)
+                return "CleanContextLease has already been disposed.";
+            if (!string.Equals(suppliedLease.CliType, CliType, StringComparison.OrdinalIgnoreCase))
+                return $"CleanContextLease belongs to '{suppliedLease.CliType}', not '{CliType}'.";
+        }
+        return CliLaunchExtensions.Validate(CliType, request.LaunchExtensions);
+    }
+
     private async Task<(CliRunInfo? Run, string? Error)> StartCoreAsync(
         CliRunRequest request, CancellationToken ct, SessionProcessRun? session = null)
     {
@@ -273,19 +347,8 @@ internal sealed class CliRunEngine : ICliDriver
             return (null, "RunId must be a non-empty id, unique per live run.");
         if (string.IsNullOrWhiteSpace(request.WorkingDirectory) || !Directory.Exists(request.WorkingDirectory))
             return (null, $"WorkingDirectory does not exist: '{request.WorkingDirectory}'.");
-        if (request.Tuning is not null)
-            foreach (var kv in request.Tuning)
-                if (string.IsNullOrWhiteSpace(kv.Key))
-                    return (null, "Tuning keys cannot be empty.");
-        if (request.CleanContextLease is { } suppliedLease)
-        {
-            if (suppliedLease.IsDisposed)
-                return (null, "CleanContextLease has already been disposed.");
-            if (!string.Equals(suppliedLease.CliType, CliType, StringComparison.OrdinalIgnoreCase))
-                return (null, $"CleanContextLease belongs to '{suppliedLease.CliType}', not '{CliType}'.");
-        }
-        if (CliLaunchExtensions.Validate(CliType, request.LaunchExtensions) is { } launchExtensionError)
-            return (null, launchExtensionError);
+        if (LaunchOptionsError(request) is { } launchError)
+            return (null, launchError);
 
         if (_processes.TryGetValue(request.RunId, out var existing))
         {
@@ -366,25 +429,6 @@ internal sealed class CliRunEngine : ICliDriver
             ? _descriptor.BuildLaunch(context)
             : BuiltInDescriptors.BuildClaudeLaunch(context, interactive: true);
 
-        var psi = new ProcessStartInfo
-        {
-            FileName = launch.Executable,
-            WorkingDirectory = request.WorkingDirectory,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        foreach (var a in launch.Argv) psi.ArgumentList.Add(a);
-
-        var stdinPayload = launch.StdinPayload;
-        psi.RedirectStandardInput = session?.KeepStdinOpen == true || !string.IsNullOrEmpty(stdinPayload);
-
-        EnvironmentHardening.Apply(psi, Options.Hardening, Options.EnvironmentOverrides);
-        if (request.ExtraEnvironment is not null)
-            foreach (var kv in request.ExtraEnvironment) psi.Environment[kv.Key] = kv.Value;
-        foreach (var kv in launch.EnvironmentOverrides) psi.Environment[kv.Key] = kv.Value;
-
         CliCleanContextLease? cleanContext = null;
         var activeCleanContext = request.CleanContextLease;
         if (activeCleanContext is null && CliContextModes.Normalize(request.ContextMode) == CliContextModes.Clean && _descriptor.CleanContext is { } cleanSpec)
@@ -392,20 +436,15 @@ internal sealed class CliRunEngine : ICliDriver
             cleanContext = CleanContextPreparer.PrepareFromSpec(CliType, cleanSpec, Home.GetUserHome(), Logger);
             activeCleanContext = cleanContext;
         }
-        if (activeCleanContext != null)
-        {
-            foreach (var kv in activeCleanContext.EnvOverrides) psi.Environment[kv.Key] = kv.Value;
-            Logger.LogInformation("{Cli} clean context for {RunId}: isolated home at {Home}", CliType, request.RunId, activeCleanContext.TempHome);
-        }
-
-        AgentGitCommandGuard.Apply(psi, Options.GitGuard, Options.AllowAgentGitMutation, Logger);
-
+        var stdinPayload = launch.StdinPayload;
         ChildHandle? child = null;
         try
         {
+            var psi = PrepareStartInfo(request, launch, activeCleanContext,
+                session?.KeepStdinOpen == true || !string.IsNullOrEmpty(stdinPayload));
             if (session is not null)
                 ct.ThrowIfCancellationRequested();
-            child = await SpawnChildAsync(psi).ConfigureAwait(false);
+            child = SpawnChild(psi);
             if (session is not null && psi.RedirectStandardInput && ReferenceEquals(child.Stdin, Stream.Null))
                 throw new IOException("The CLI process has no stdin pipe.");
             if (!string.IsNullOrEmpty(stdinPayload))

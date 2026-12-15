@@ -59,14 +59,14 @@ internal sealed class ClaudeCliSession : ICliSession
         try
         {
             var turn = new Turn(NewId());
-            var options = SnapshotOptions(input);
-            var useExistingOptions = SameOptions(options, DefaultOptions);
+            var options = SessionLaunchOptions.Snapshot(input);
+            var useExistingOptions = SessionLaunchOptions.Equal(options, DefaultOptions);
             lock (_gate)
             {
                 ValidateOpen(ct);
                 if (_active is not null || _child?.Stopping == true)
                     throw new InvalidOperationException("A turn is already active. Send a follow-up to add input.");
-                if (_child is not null && !useExistingOptions && !SameOptions(options, _options))
+                if (_child is not null && !useExistingOptions && !SessionLaunchOptions.Equal(options, _options))
                     throw new InvalidOperationException("Claude launch options are fixed while its session process is open.");
             }
             var (prepared, error) = await _engine.PrepareAttachmentsAsync(
@@ -643,28 +643,6 @@ internal sealed class ClaudeCliSession : ICliSession
         Tuning = input.Tuning,
         LaunchExtensions = input.LaunchExtensions,
     };
-
-    private static CliTurnInput SnapshotOptions(CliTurnInput input) => input with
-    {
-        Prompt = "",
-        Attachments = null,
-        AdditionalWorkingDirectories = input.AdditionalWorkingDirectories?.ToArray(),
-        ExtraEnvironment = input.ExtraEnvironment?.ToDictionary(),
-        Tuning = input.Tuning?.ToDictionary(),
-        LaunchExtensions = input.LaunchExtensions?.ToArray(),
-    };
-
-    private static bool SameOptions(CliTurnInput left, CliTurnInput right) =>
-        (left with { AdditionalWorkingDirectories = null, ExtraEnvironment = null, Tuning = null, LaunchExtensions = null })
-            == (right with { AdditionalWorkingDirectories = null, ExtraEnvironment = null, Tuning = null, LaunchExtensions = null })
-        && (left.AdditionalWorkingDirectories ?? []).SequenceEqual(right.AdditionalWorkingDirectories ?? [])
-        && (left.LaunchExtensions ?? []).SequenceEqual(right.LaunchExtensions ?? [])
-        && SameDictionary(left.ExtraEnvironment, right.ExtraEnvironment)
-        && SameDictionary(left.Tuning, right.Tuning);
-
-    private static bool SameDictionary(IReadOnlyDictionary<string, string>? left, IReadOnlyDictionary<string, string>? right) =>
-        (left?.Count ?? 0) == (right?.Count ?? 0)
-        && (left is null || left.All(pair => right is not null && right.TryGetValue(pair.Key, out var value) && value == pair.Value));
 
     private static string NewId() => Guid.NewGuid().ToString("N");
     private static string NewUuid() => Guid.NewGuid().ToString("D");

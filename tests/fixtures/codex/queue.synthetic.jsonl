@@ -1,0 +1,15 @@
+{"cli":"codex","version":"codex-cli 0.166.0","capturedAt":"2026-12-15T00:00:00Z","kind":"synthetic"}
+{"dir":"in","msg":{"id":1,"method":"initialize","params":{"clientInfo":{"name":"coding-agent-runner","version":"1.0.0"}}}}
+{"dir":"out","msg":{"id":1,"result":{"userAgent":"codex/0.166.0","codexHome":"/home/redacted/.codex","platformFamily":"unix","platformOs":"linux"}}}
+{"dir":"in","msg":{"method":"initialized"}}
+{"dir":"in","msg":{"id":2,"method":"thread/start","params":{"cwd":"/workspace"}}}
+{"dir":"out","msg":{"id":2,"result":{"approvalPolicy":"never","approvalsReviewer":"user","cwd":"/workspace","model":"gpt-6.1-terra","modelProvider":"openai","sandbox":{"type":"dangerFullAccess"},"thread":{"id":"00000000-0000-4000-8000-000000000032","sessionId":"00000000-0000-4000-8000-000000000032","projectId":"project","cliVersion":"0.166.0","createdAt":1797292800,"updatedAt":1797292800,"status":{"type":"idle"},"cwd":"/workspace","ephemeral":false,"modelProvider":"openai","preview":"","source":"cli","turns":[]}}}}
+{"dir":"in","msg":{"id":3,"method":"turn/start","params":{"threadId":"00000000-0000-4000-8000-000000000032","input":[{"type":"text","text":"first"}]}}}
+{"dir":"out","msg":{"id":3,"result":{"turn":{"id":"turn-1","items":[],"status":"inProgress","error":null}}}}
+{"dir":"out","msg":{"method":"turn/started","params":{"threadId":"00000000-0000-4000-8000-000000000032","turn":{"id":"turn-1","items":[],"status":"inProgress","error":null}}}}
+{"dir":"out","msg":{"method":"turn/completed","params":{"threadId":"00000000-0000-4000-8000-000000000032","turn":{"id":"turn-1","items":[],"status":"completed","error":null}}}}
+{"dir":"in","msg":{"id":4,"method":"turn/start","params":{"threadId":"00000000-0000-4000-8000-000000000032","input":[{"type":"text","text":"second\n\n---\n\nthird"}]}}}
+{"dir":"out","msg":{"id":4,"result":{"turn":{"id":"turn-2","items":[],"status":"inProgress","error":null}}}}
+{"dir":"out","msg":{"method":"turn/started","params":{"threadId":"00000000-0000-4000-8000-000000000032","turn":{"id":"turn-2","items":[],"status":"inProgress","error":null}}}}
+{"dir":"out","msg":{"method":"item/completed","params":{"threadId":"00000000-0000-4000-8000-000000000032","turnId":"turn-2","item":{"id":"msg","type":"agentMessage","text":"Queued input received.","startedAtMs":1797292800000,"completedAtMs":1797292800010},"completedAtMs":1797292800010}}}
+{"dir":"out","msg":{"method":"turn/completed","params":{"threadId":"00000000-0000-4000-8000-000000000032","turn":{"id":"turn-2","items":[],"status":"completed","error":null}}}}

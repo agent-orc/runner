@@ -105,12 +105,15 @@ public static class CliPermissionFlags
         _ => [],
     };
 
-    private static IReadOnlyList<string> Codex(string mode) => mode switch
+    private static IReadOnlyList<string> Codex(string mode) =>
+        CodexSandbox(mode) is { } sandbox ? ["--sandbox", sandbox] : [];
+
+    internal static string? CodexSandbox(string? mode) => CliPermissionModes.Normalize(mode) switch
     {
-        CliPermissionModes.Yolo => ["--sandbox", "danger-full-access"],
-        CliPermissionModes.WorkspaceWrite => ["--sandbox", "workspace-write"],
-        CliPermissionModes.ReadOnly => ["--sandbox", "read-only"],
-        _ => [],
+        CliPermissionModes.Yolo => "danger-full-access",
+        CliPermissionModes.WorkspaceWrite => "workspace-write",
+        CliPermissionModes.ReadOnly => "read-only",
+        _ => null,
     };
 
     private static IReadOnlyList<string> Antigravity(string mode) => mode switch

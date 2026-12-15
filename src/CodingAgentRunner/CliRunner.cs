@@ -108,9 +108,12 @@ public sealed class CliRunner
 
         var engine = (CliRunEngine)Get(request.CliType);
         request = request with { WorkingDirectory = Path.GetFullPath(request.WorkingDirectory) };
-        return engine.CliType == CliTypes.Claude
-            ? OpenClaudeSessionAsync(engine, request, ct)
-            : Task.FromResult<ICliSession>(new OneShotCliSession(engine, request));
+        return engine.CliType switch
+        {
+            CliTypes.Claude => OpenClaudeSessionAsync(engine, request, ct),
+            CliTypes.Codex => OpenCodexSessionAsync(engine, request, ct),
+            _ => Task.FromResult<ICliSession>(new OneShotCliSession(engine, request)),
+        };
     }
 
     private static async Task<ICliSession> OpenClaudeSessionAsync(
@@ -119,6 +122,16 @@ public sealed class CliRunner
         var probe = await Task.Run(() => engine.TestCliPath(), ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         return new ClaudeCliSession(engine, request, probe.Available ? probe.Version : null);
+    }
+
+    private async Task<ICliSession> OpenCodexSessionAsync(CliRunEngine engine, CliSessionRequest request, CancellationToken ct)
+    {
+        var version = await CodexCliModelDiscovery.ProbeVersionAsync(engine.GetCliPath(), _options, ct, request.WorkingDirectory)
+            .ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        return CodexCliSession.SupportsAppServer(version)
+            ? new CodexCliSession(engine, request)
+            : new OneShotCliSession(engine, request);
     }
 
     /// <summary>
