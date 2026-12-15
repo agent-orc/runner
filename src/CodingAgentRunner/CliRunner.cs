@@ -107,10 +107,18 @@ public sealed class CliRunner
             throw new ArgumentOutOfRangeException(nameof(request), "The session idle timeout must be positive.");
 
         var engine = (CliRunEngine)Get(request.CliType);
-        return Task.FromResult<ICliSession>(new OneShotCliSession(engine, request with
-        {
-            WorkingDirectory = Path.GetFullPath(request.WorkingDirectory),
-        }));
+        request = request with { WorkingDirectory = Path.GetFullPath(request.WorkingDirectory) };
+        return engine.CliType == CliTypes.Claude
+            ? OpenClaudeSessionAsync(engine, request, ct)
+            : Task.FromResult<ICliSession>(new OneShotCliSession(engine, request));
+    }
+
+    private static async Task<ICliSession> OpenClaudeSessionAsync(
+        CliRunEngine engine, CliSessionRequest request, CancellationToken ct)
+    {
+        var probe = await Task.Run(() => engine.TestCliPath(), ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        return new ClaudeCliSession(engine, request, probe.Available ? probe.Version : null);
     }
 
     /// <summary>

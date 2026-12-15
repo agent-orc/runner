@@ -255,12 +255,11 @@ public sealed class CliSessionTests
     }
 
     [Theory]
-    [InlineData(CliTypes.Claude, true)]
     [InlineData(CliTypes.Codex, true)]
     [InlineData(CliTypes.Gemini, false)]
     [InlineData(CliTypes.Antigravity, true)]
     [InlineData(CliTypes.Agy, true)]
-    public async Task EveryDescriptorUsesTheOneShotFallback(string type, bool resume)
+    public async Task OtherDescriptorsUseTheOneShotFallback(string type, bool resume)
     {
         using var cli = new ScriptedCli();
         await using var session = await cli.OpenAsync(type: type);

@@ -225,10 +225,12 @@ built-in, phase-aware silence watchdog (`RunWatchdog` / `WatchdogPolicy`) you at
 in one line.
 
 Open a session with `CliRunner.OpenSessionAsync(CliSessionRequest)` to submit
-follow-ups while a turn is running. The built-in descriptors use one process per
-turn. The session owns the follow-up queue and passes the last compatible CLI
-conversation id to the next launch when the descriptor supports resume. It waits
-for process exit and cleanup before launching the next turn.
+follow-ups while a turn is running. Claude keeps a stream-json process open
+across turns and uses the CLI's queue and interrupt request. Codex, Gemini, and
+Antigravity use one process per turn. The fallback session owns the queue and
+waits for process exit and cleanup before launching the next turn. Sessions
+pass the last compatible CLI conversation id to a new process when the
+descriptor supports resume.
 
 ```csharp
 using CodingAgentRunner.Model;

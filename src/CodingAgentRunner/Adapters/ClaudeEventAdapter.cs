@@ -48,9 +48,14 @@ public static class ClaudeEventAdapter
         catch { yield break; }
 
         using var _ = doc;
-        if (doc.RootElement.ValueKind != JsonValueKind.Object) yield break;
+        foreach (var evt in Map(doc.RootElement, jsonLine, runId))
+            yield return evt;
+    }
 
-        var root = doc.RootElement;
+    internal static IEnumerable<CliRunEvent> Map(JsonElement root, string jsonLine, string runId)
+    {
+        if (root.ValueKind != JsonValueKind.Object) yield break;
+
         var type = root.TryGetProperty("type", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
 
         switch (type)

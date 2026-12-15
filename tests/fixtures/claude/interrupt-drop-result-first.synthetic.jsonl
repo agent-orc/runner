@@ -1,0 +1,8 @@
+{"cli":"claude","version":"2.1.327 (Claude Code)","capturedAt":"2026-12-15","kind":"synthetic"}
+{"dir":"in","msg":{"type":"user","uuid":"00000000-0000-4000-8000-000000000011","message":{"role":"user","content":"Start a slow tool."},"parent_tool_use_id":null}}
+{"dir":"out","msg":{"type":"system","subtype":"init","session_id":"00000000-0000-4000-8000-000000000010","capabilities":["interrupt_receipt_v1","interrupt_cancel_queued_v1"]}}
+{"dir":"out","msg":{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_redacted","name":"Bash","input":{"command":"sleep 5"}}]},"session_id":"00000000-0000-4000-8000-000000000010"}}
+{"dir":"in","msg":{"type":"user","uuid":"00000000-0000-4000-8000-000000000012","message":{"role":"user","content":"Then answer this."},"parent_tool_use_id":null,"priority":"later"}}
+{"dir":"in","msg":{"type":"control_request","request_id":"00000000-0000-4000-8000-000000000014","request":{"subtype":"interrupt","cancel_queued":true}}}
+{"dir":"out","msg":{"type":"result","subtype":"error_during_execution","is_error":true,"user_message_uuids":["00000000-0000-4000-8000-000000000011"],"queued_turn_count":1,"session_id":"00000000-0000-4000-8000-000000000010"}}
+{"dir":"out","msg":{"type":"control_response","response":{"subtype":"success","request_id":"00000000-0000-4000-8000-000000000014","response":{"still_queued":[],"cancelled":["00000000-0000-4000-8000-000000000012"]}}}}

@@ -52,11 +52,14 @@ internal static class BuiltInDescriptors
         BuildLaunch = ClaudeLaunch,
     };
 
-    private static LaunchSpec ClaudeLaunch(CliLaunchContext ctx)
+    private static LaunchSpec ClaudeLaunch(CliLaunchContext ctx) => BuildClaudeLaunch(ctx, interactive: false);
+
+    internal static LaunchSpec BuildClaudeLaunch(CliLaunchContext ctx, bool interactive)
     {
         var r = ctx.Request;
         var argv = new List<string> { "-p" };
-        if (!string.IsNullOrWhiteSpace(r.ResumeSessionId)) { argv.Add("-r"); argv.Add(r.ResumeSessionId!); }
+        if (interactive) { argv.Add("--input-format"); argv.Add("stream-json"); }
+        if (!string.IsNullOrWhiteSpace(r.ResumeSessionId)) { argv.Add(interactive ? "--resume" : "-r"); argv.Add(r.ResumeSessionId!); }
         if (!string.IsNullOrWhiteSpace(ctx.ResolvedModel)) { argv.Add("--model"); argv.Add(ctx.ResolvedModel!); }
         foreach (var flag in CliReasoningFlags.For(CliTypes.Claude, ctx.ResolvedModel, ctx.ResolvedThinkingLevel)) argv.Add(flag);
         argv.Add("--output-format"); argv.Add("stream-json"); argv.Add("--verbose");
@@ -68,10 +71,10 @@ internal static class BuiltInDescriptors
             argv.Add("--append-system-prompt-file");
             argv.Add(extension.Value);
         }
-        var stdinPayload = ctx.ClaudePromptTransport == ClaudePromptTransport.Stdin && !string.IsNullOrEmpty(r.Prompt)
+        var stdinPayload = !interactive && ctx.ClaudePromptTransport == ClaudePromptTransport.Stdin && !string.IsNullOrEmpty(r.Prompt)
             ? r.Prompt
             : null;
-        if (!string.IsNullOrEmpty(r.Prompt) && stdinPayload is null)
+        if (!interactive && !string.IsNullOrEmpty(r.Prompt) && stdinPayload is null)
             argv.Add(r.Prompt);   // Argv is the default: preserve the prompt as the LAST positional argument.
         return new LaunchSpec
         {
