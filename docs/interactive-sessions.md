@@ -1,3 +1,8 @@
+---
+tags: [execution-and-runner, docs, architecture, reliability]
+taggingStatus: tagged
+---
+
 # Interactive sessions: follow-up input during a running turn
 
 CAR-30 implements the runner API and the one-process-per-turn fallback. CAR-31
