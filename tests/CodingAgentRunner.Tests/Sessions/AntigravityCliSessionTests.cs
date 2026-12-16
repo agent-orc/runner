@@ -177,6 +177,48 @@ public sealed class AntigravityCliSessionTests
         Assert.False(cli.Launches.Reader.TryRead(out _));
     }
 
+    [Fact]
+    public async Task RecordedSteerCompletesOnlyAfterTheSteerReply()
+    {
+        using var timeout = Deadline();
+        var ct = timeout.Token;
+        using var cli = Agy();
+        await using var session = await cli.OpenAsync(ct);
+        await using var events = new SessionEvents(session, ct);
+        var transcript = new Transcript("steer", cli.Root, kind: "recorded");
+        var steerRequest = transcript.Find("in", "session/prompt", 4);
+        var steerReply = transcript.Find("out", id: 4);
+        var turn = await session.StartTurnAsync(
+            new CliTurnInput("Run Start-Sleep -Seconds 5 with your shell tool, wait for it to finish, then reply DONE."), ct);
+        using var child = await cli.Launches.Reader.ReadAsync(ct);
+        await transcript.PlayAsync(child, 0, steerRequest, ct);
+        Assert.Equal("Start-Sleep -Seconds 5", (await events.ThroughAsync<CliRunEvent.ToolStarted>()).Argument);
+
+        var receipt = session.SendFollowUpAsync(new(
+            "steer", "After the command finishes, include CARSTEER in your final answer.", FollowUpMode.Steer), ct);
+        await transcript.PlayAsync(child, steerRequest, steerReply, ct);
+
+        // The output follows reply 3 on the wire. Keep reply 4 withheld at this checkpoint.
+        var output = await events.ThroughAsync<CliRunEvent.OutputDelta>();
+        Assert.Equal(("DONE CARSTEER", turn.TurnId), (output.Text, output.RunId));
+        var tool = Assert.Single(events.Seen.OfType<CliRunEvent.ToolCompleted>());
+        Assert.Equal(("run_command", false, turn.TurnId), (tool.ToolName, tool.IsError, tool.RunId));
+        Assert.Empty(events.Seen.OfType<CliRunEvent.TurnCompleted>());
+        Assert.False(turn.Completion.IsCompleted);
+        Assert.False(receipt.IsCompleted);
+
+        await transcript.PlayAsync(child, steerReply, transcript.Count, ct);
+        Assert.Equal(new FollowUpReceipt("steer", FollowUpDelivery.Steered, null), await receipt.WaitAsync(ct));
+        Assert.Equal(RunOutcome.Completed, (await turn.Completion.WaitAsync(ct)).Outcome);
+        await events.ThroughAsync<CliRunEvent.RunEnded>();
+        var delivered = Assert.Single(events.Seen.OfType<CliRunEvent.FollowUpDelivered>());
+        Assert.Equal(("steer", turn.TurnId), (delivered.Id, delivered.TurnId));
+        var completed = Assert.Single(events.Seen.OfType<CliRunEvent.TurnCompleted>());
+        Assert.Equal(turn.TurnId, completed.RunId);
+        Assert.True(events.Seen.IndexOf(delivered) < events.Seen.IndexOf(completed));
+        Assert.Empty(events.Seen.OfType<CliRunEvent.TurnFailed>());
+    }
+
     [Theory]
     [InlineData("1.5.30", FollowUpMode.Steer, "steer-unsupported")]
     [InlineData("1.5.31", FollowUpMode.Queue, null)]
@@ -502,11 +544,11 @@ public sealed class AntigravityCliSessionTests
     {
         private readonly Frame[] _frames;
 
-        public Transcript(string scenario, string root)
+        public Transcript(string scenario, string root, string kind = "synthetic")
         {
-            var path = Path.Combine(AppContext.BaseDirectory, "fixtures", "agy", scenario + ".synthetic.jsonl");
+            var path = Path.Combine(AppContext.BaseDirectory, "fixtures", "agy", $"{scenario}.{kind}.jsonl");
             var lines = File.ReadAllLines(path);
-            Assert.Equal("synthetic", JsonNode.Parse(lines[0])!["kind"]!.GetValue<string>());
+            Assert.Equal(kind, JsonNode.Parse(lines[0])!["kind"]!.GetValue<string>());
             var workspace = System.Text.Json.JsonSerializer.Serialize(root)[1..^1];
             _frames = lines.Skip(1).Select(line => JsonNode.Parse(line.Replace("/workspace", workspace))!)
                 .Select(frame => new Frame(frame["dir"]!.GetValue<string>(), frame["msg"]!.AsObject())).ToArray();

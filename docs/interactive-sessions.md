@@ -36,13 +36,13 @@ delivered.
 - Agent Studio therefore queues a follow-up until the run ends, or stops the run
   and resumes it with the new message.
 
-## What each CLI offers (checked 15 December 2026)
+## What each CLI offers (checked 15–16 December 2026)
 
 | CLI | Native steer | Queue delivery | Interrupt | Minimum version |
 |---|---|---|---|---|
 | Claude Code | stream-json user message with `priority: "next"` (default): read after the running tool calls, same turn | `priority: "later"`: new turn after this one | `interrupt` control request; receipts list still-queued ids | `next`/`later`: current; `now` with human origin 2.1.286; interrupt receipts 2.1.205 |
 | Codex | `codex app-server` method `turn/steer` `{threadId, input, expectedTurnId}` | Runner queue. The client sends `turn/start` after `turn/completed`. | `turn/interrupt` `{threadId, turnId}` | 0.99.0 (11 Feb 2026) |
-| Antigravity (`antigravity`) | A second `session/prompt` over `agy acp`. Runner replay verified with synthetic ACP v1 frames. | Runner queue | `session/cancel` | Runner enables steer at 1.5.31 (fix for hanging steered prompts) |
+| Antigravity (`antigravity`) | A second `session/prompt` over `agy acp`. Runner replay verified with a recorded agy 1.5.31 transcript. | Runner queue | `session/cancel` | Runner enables steer at 1.5.31 (fix for hanging steered prompts) |
 | Antigravity print mode (`agy`) | Queue only | Runner queue | Stop the print process | n/a |
 
 Details and sources:
@@ -302,12 +302,16 @@ go through the queue. A malformed prompt reply fails the turn and closes the
 child so the next explicit turn can load the conversation on a fresh connection.
 [Antigravity ACP guide](https://antigravity.google/docs/ide/extensions/acp#work-with-the-agent)
 
-The replays cover an original reply of `cancelled` or `end_turn`, and replies
-arriving in either order. These are synthetic ACP v1 cases. The sequence and
-stop reason emitted by signed-in agy still need a live capture. With
-agy 1.5.31 or newer installed and signed in, run
-`python3 scripts/capture-agy-session.py` from the repository root to record the
-two replies. [Fixture contract](../tests/fixtures/agy/README.md)
+On 16 December 2026, agy 1.5.31 on Windows accepted a steer while a shell
+tool was still running. The first prompt replied with `end_turn` and its own
+usage when the steer arrived. The tool then completed, agy streamed
+`DONE CARSTEER`, and the steer prompt replied with `end_turn` and its own
+usage. The replay verifies that the runner ends the turn after the steer
+reply. [Recorded transcript](../tests/fixtures/agy/steer.recorded.jsonl)
+
+Synthetic ACP v1 replays also cover an original reply of `cancelled` or
+`end_turn` and replies arriving in either order.
+[Fixture contract](../tests/fixtures/agy/README.md)
 
 Stop sends the `session/cancel` notification and waits for the outstanding
 prompt replies. A responsive child stays open for subsequent turns. If
@@ -402,6 +406,3 @@ Rules:
 - Claude Code 2.1.327 remains the provisional minimum for native steer and queue.
   Confirm that version with a signed-in capture.
 - Codex: fleet sign-in configuration (see [provider terms](provider-terms.md)).
-- Create the follow-up card “Antigravity live capture with agy 1.5.31 or newer”
-  once a signed-in CLI is available. Capture the first and second `session/prompt`
-  replies.

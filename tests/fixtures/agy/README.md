@@ -12,7 +12,10 @@ uses an original `cancelled` reply followed by a steer `end_turn` reply. The
 test also varies the order and exercises an original `end_turn` reply.
 The queue fixture supplies the wire sequence for an agy that cannot steer.
 
+`steer.recorded.jsonl` comes from agy 1.5.31 on 16 December 2026. The first
+prompt ended with `end_turn` and its own usage when the steer arrived.
+
 Use `python3 scripts/capture-agy-session.py` with agy 1.5.31 or newer and an
 existing sign-in to record the two prompt replies during a slow tool call.
 The script checks `agy login --status` and prints the stop reasons after it
-writes the transcript. Agy was absent on the authoring host.
+writes the transcript.
