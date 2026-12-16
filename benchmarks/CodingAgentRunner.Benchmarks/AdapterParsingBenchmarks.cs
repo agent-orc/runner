@@ -37,23 +37,11 @@ public class AdapterParsingBenchmarks
         """{"type":"turn.completed","usage":{"input_tokens":1100,"output_tokens":420}}""",
     };
 
-    private static readonly string[] GeminiTranscript =
-    {
-        """{"type":"init","session_id":"g-1"}""",
-        """{"type":"message","role":"assistant","content":"Let me look at the file."}""",
-        """{"type":"tool_result","name":"read_file","output":"line1\nline2"}""",
-        """{"type":"message","role":"assistant","content":"Done refactoring."}""",
-        """{"type":"result","status":"success","stats":{"input_tokens":900,"output_tokens":300}}""",
-    };
-
     [Benchmark(Baseline = true)]
     public int Claude() => Fold(ClaudeTranscript, ClaudeEventAdapter.Map);
 
     [Benchmark]
     public int Codex() => Fold(CodexTranscript, CodexEventAdapter.Map);
-
-    [Benchmark]
-    public int Gemini() => Fold(GeminiTranscript, GeminiEventAdapter.Map);
 
     private static int Fold(string[] transcript, Func<string, string, IEnumerable<CliRunEvent>> map)
     {

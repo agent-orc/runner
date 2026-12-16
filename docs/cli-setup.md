@@ -53,8 +53,8 @@ What the report contains, per CLI:
   caveats, and the official docs URL. Also available without probing anything via
   `CliSetup.For("claude")` / `CliSetup.All`.
 
-Report-level, it also probes **node** and **npm**, since three of the four CLIs
-are npm-distributed.
+Report-level, it also probes **node** and **npm**, since Claude Code and Codex
+are available through npm.
 
 Caveats:
 
@@ -74,7 +74,6 @@ All commands below are scriptable (CI, provisioning, dev-container setup).
 |-----|-------------|--------------|
 | Claude Code | `npm install -g @anthropic-ai/claude-code` | Windows: `irm https://claude.ai/install.ps1 \| iex` · macOS/Linux: `curl -fsSL https://claude.ai/install.sh \| bash` · `winget install Anthropic.ClaudeCode` |
 | Codex | `npm install -g @openai/codex` | Windows: `irm https://chatgpt.com/codex/install.ps1 \| iex` · macOS/Linux: `curl -fsSL https://chatgpt.com/codex/install.sh \| sh` · `brew install --cask codex` |
-| Gemini (deprecated here) | `npm install -g @google/gemini-cli` | `brew install gemini-cli` |
 | Antigravity (`agy`) | Windows: `irm https://antigravity.google/cli/install.ps1 \| iex` | macOS/Linux: `curl -fsSL https://antigravity.google/cli/install.sh \| bash` — installs `agy` |
 
 The npm installs need Node.js (the report checks for it). After an install, a
@@ -89,8 +88,6 @@ session (that is the library's core premise — your subscription, no API keys).
   `~/.claude/.credentials.json` (Windows/Linux; macOS uses the Keychain).
 - **Codex** — run `codex login`, browser sign-in with the ChatGPT account.
   Credential file: `~/.codex/auth.json`.
-- **Gemini** — run `gemini`, choose the Google-account sign-in. Credential file:
-  `~/.gemini/oauth_creds.json`.
 - **Antigravity** — run `agy` once, Google-account sign-in (on SSH/headless it
   prints a URL + one-time code). Tokens live in the OS keyring.
 
@@ -107,8 +104,6 @@ per CLI:
 - **Codex** — `codex login --device-auth` (device-code flow), or pipe an API key
   into `codex login --with-api-key`. Copying `~/.codex/auth.json` to the target
   machine is officially documented.
-- **Gemini** — set `GEMINI_API_KEY`, or a service account via
-  `GOOGLE_APPLICATION_CREDENTIALS`; or reuse a cached `~/.gemini/oauth_creds.json`.
 - **Antigravity** — no documented headless token path; the first sign-in per
   machine needs the interactive URL + code flow.
 
@@ -164,8 +159,7 @@ environment override supplies a different value.
 
 Omit the model and effort values to use the CLI defaults. The host chooses the
 model and its supported effort. The host owns the filesystem boundary for plan
-mode. Existing consumers can continue to resolve `gemini` and `antigravity`
-through their original type ids.
+mode. Use `CliTypes.Agy` or `CliTypes.Antigravity` for Gemini models.
 
 On Unix, `Stop` and cancellation send SIGINT and give agy up to two seconds to
 emit its terminal result before the runner kills the remaining process tree.

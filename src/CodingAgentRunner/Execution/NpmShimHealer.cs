@@ -63,37 +63,33 @@ internal static class NpmShimHealer
 
         var actions = new List<string>();
 
-        // 1. Restore atomic-rename orphan shims for `claude` and `gemini`.
-        //    The same npm shim-set is broken by the same race for both CLIs.
-        foreach (var cli in new[] { "claude", "gemini" })
+        // 1. Restore atomic-rename orphan shims for Claude.
+        foreach (var ext in new[] { "", ".cmd", ".ps1" })
         {
-            foreach (var ext in new[] { "", ".cmd", ".ps1" })
+            var target = Path.Combine(npmBin, "claude" + ext);
+            if (File.Exists(target)) continue;
+
+            string[] orphans;
+            try
             {
-                var target = Path.Combine(npmBin, cli + ext);
-                if (File.Exists(target)) continue;
+                orphans = Directory.GetFiles(npmBin, ".claude" + ext + "-*");
+            }
+            catch (Exception ex)
+            {
+                logger?.LogWarning(ex, "Failed to scan npm bin for orphan shims of {Cli}{Ext}", "claude", ext);
+                continue;
+            }
+            if (orphans.Length == 0) continue;
 
-                string[] orphans;
-                try
-                {
-                    orphans = Directory.GetFiles(npmBin, "." + cli + ext + "-*");
-                }
-                catch (Exception ex)
-                {
-                    logger?.LogWarning(ex, "Failed to scan npm bin for orphan shims of {Cli}{Ext}", cli, ext);
-                    continue;
-                }
-                if (orphans.Length == 0) continue;
-
-                var first = orphans[0];
-                try
-                {
-                    File.Move(first, target);
-                    actions.Add($"renamed orphan shim {Path.GetFileName(first)} -> {Path.GetFileName(target)}");
-                }
-                catch (Exception ex)
-                {
-                    logger?.LogWarning(ex, "Failed to restore shim {Orphan} -> {Target}", first, target);
-                }
+            var first = orphans[0];
+            try
+            {
+                File.Move(first, target);
+                actions.Add($"renamed orphan shim {Path.GetFileName(first)} -> {Path.GetFileName(target)}");
+            }
+            catch (Exception ex)
+            {
+                logger?.LogWarning(ex, "Failed to restore shim {Orphan} -> {Target}", first, target);
             }
         }
 

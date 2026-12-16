@@ -256,7 +256,6 @@ public sealed class CliSessionTests
 
     [Theory]
     [InlineData(CliTypes.Codex, true)]
-    [InlineData(CliTypes.Gemini, false)]
     [InlineData(CliTypes.Agy, true)]
     public async Task OtherDescriptorsUseTheOneShotFallback(string type, bool resume)
     {
@@ -268,13 +267,11 @@ public sealed class CliSessionTests
         Assert.Empty(cli.Launches);
     }
 
-    [Theory]
-    [InlineData(CliTypes.Gemini)]
-    [InlineData(CliTypes.Agy)]
-    public async Task PrintFallbackUsesTheDescriptorPromptTransportAndResumePolicy(string type)
+    [Fact]
+    public async Task PrintFallbackUsesTheDescriptorPromptTransportAndResumePolicy()
     {
         using var cli = new ScriptedCli(new Step(Hold: true), new Step());
-        await using var session = await cli.OpenAsync(type: type, resumeId: ConversationId);
+        await using var session = await cli.OpenAsync(type: CliTypes.Agy, resumeId: ConversationId);
         await using var events = new SessionEvents(session);
         await session.StartTurnAsync(new CliTurnInput("first"));
         await events.ThroughAsync<CliRunEvent.SessionStarted>();
@@ -285,17 +282,9 @@ public sealed class CliSessionTests
 
         var delivered = Assert.Single(events.Seen.OfType<CliRunEvent.FollowUpDelivered>());
         Assert.Equal("next", delivered.Id);
-        if (type == CliTypes.Gemini)
-        {
-            Assert.Equal("message", cli.Prompt(2));
-            Assert.DoesNotContain(ConversationId, cli.Launches.Last().Arguments);
-        }
-        else
-        {
-            using var prompt = JsonDocument.Parse(cli.Prompt(2));
-            Assert.Equal("message", prompt.RootElement.GetProperty("message").GetProperty("content").GetString());
-            Assert.Contains(ConversationId, cli.Launches.Last().Arguments);
-        }
+        using var prompt = JsonDocument.Parse(cli.Prompt(2));
+        Assert.Equal("message", prompt.RootElement.GetProperty("message").GetProperty("content").GetString());
+        Assert.Contains(ConversationId, cli.Launches.Last().Arguments);
     }
 
     [Theory]

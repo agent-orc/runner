@@ -8,7 +8,7 @@ An honest snapshot. Update it when the state actually changes.
 
 CodingAgentRunner is an **in-process .NET library**. A .NET application
 references it and uses it to launch a coding-agent CLI (Claude Code, OpenAI
-Codex, Google Antigravity / `agentapi`, or the deprecated Gemini) as a **local
+Codex, or Google Antigravity / `agy`) as a **local
 child process**, send it a prompt, and read its `stream-json` output as one typed
 event stream — using the CLI sign-in already on the machine, with no API keys.
 
@@ -67,8 +67,6 @@ Publishing (OIDC) — no stored API key. License is Apache-2.0.
 
 - **Pre-1.0 API.** The public surface may change before 1.0; consumers are told
   to pin a version.
-- **Gemini deprecated.** Its public surface is `[Obsolete]`; removal is planned
-  before 1.0. Antigravity is the maintained Google path.
 - **Antigravity** driver ships but is kept out of the default selectable set
   (`CliTypes.All`) until a consumer migrates.
 - **Doc-language and housekeeping items** are tracked in

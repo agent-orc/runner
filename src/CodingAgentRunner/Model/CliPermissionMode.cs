@@ -86,9 +86,6 @@ public static class CliPermissionFlags
             CliTypes.Codex => Codex(m),
             CliTypes.Antigravity => Antigravity(m),
             CliTypes.Agy => Agy(m),
-#pragma warning disable CS0618 // deprecated Gemini still resolves until its pre-1.0 removal
-            CliTypes.Gemini => Gemini(m),
-#pragma warning restore CS0618
             _ => Claude(m),
         };
     }
@@ -131,21 +128,4 @@ public static class CliPermissionFlags
         CliPermissionModes.ReadOnly => ["--mode", "plan"],
         _ => [],
     };
-
-    private static IReadOnlyList<string> Gemini(string mode)
-    {
-        // --skip-trust is orthogonal to the permission posture: it dismisses the
-        // "Do you trust this folder?" modal that would otherwise hang ANY
-        // unattended run. It is therefore always injected (even for read-only /
-        // custom) so the CLI never blocks on the trust dialog.
-        return mode switch
-        {
-            // -y == --approval-mode yolo. Kept as the historic flag pair so the
-            // YOLO path is byte-for-byte what the driver shipped before.
-            CliPermissionModes.Yolo => ["--skip-trust", "-y"],
-            CliPermissionModes.WorkspaceWrite => ["--skip-trust", "--approval-mode", "auto_edit"],
-            CliPermissionModes.ReadOnly => ["--skip-trust", "--approval-mode", "default"],
-            _ => ["--skip-trust"],
-        };
-    }
 }

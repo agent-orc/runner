@@ -42,6 +42,5 @@ public class DescriptorValueTypesTests
         var runner = new CliRunner();
         Assert.True(runner.Codex.Capabilities("gpt-5.5").EmitsHeartbeatDuringThinking);
         Assert.False(runner.Claude.Capabilities("claude-opus-4-8").EmitsHeartbeatDuringThinking);
-        Assert.False(runner.Gemini.Capabilities(null).EmitsHeartbeatDuringThinking);
     }
 }

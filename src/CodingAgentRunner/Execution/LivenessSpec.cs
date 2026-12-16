@@ -5,7 +5,7 @@ namespace CodingAgentRunner.Execution;
 /// <summary>Where a run's liveness signal comes from.</summary>
 public enum LivenessChannel
 {
-    /// <summary>Activity is read from the in-band event stream (Claude / Codex / Gemini all stream frames).</summary>
+    /// <summary>Activity is read from the in-band event stream (Claude, Codex, and Antigravity stream frames).</summary>
     InBand,
 
     /// <summary>Activity is read from a side-channel file the CLI updates (e.g. a session JSONL whose mtime advances).</summary>

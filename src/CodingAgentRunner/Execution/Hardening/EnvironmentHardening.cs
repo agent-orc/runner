@@ -42,7 +42,6 @@ internal static class EnvironmentHardening
         psi.Environment["NO_COLOR"] = "1";
         psi.Environment["FORCE_COLOR"] = "0";
         psi.Environment["CLAUDE_CODE_DISABLE_AUTOUPDATER"] = "1";
-        psi.Environment["GEMINI_NO_UPDATE_NOTIFIER"] = "1";
         psi.Environment["CODEX_DISABLE_TIP_OF_THE_DAY"] = "1";
         // CI=1 is the conventional non-interactive marker most npm CLIs respect.
         psi.Environment["CI"] = "1";

@@ -10,7 +10,6 @@ public class CliSetupTests
     [Theory]
     [InlineData(CliTypes.Claude)]
     [InlineData(CliTypes.Codex)]
-    [InlineData(CliTypes.Gemini)]
     [InlineData(CliTypes.Antigravity)]
     public void Every_supported_cli_has_actionable_setup_info(string cliType)
     {
@@ -146,7 +145,6 @@ public class EnvironmentReportTests : IDisposable
             {
                 ClaudePath = missing,
                 CodexPath = missing,
-                GeminiPath = missing,
                 AntigravityPath = missing,
             },
             home: new FakeHome(_home));
@@ -159,7 +157,7 @@ public class EnvironmentReportTests : IDisposable
         var report = InspectWithMissingClis();
 
         Assert.Equal(
-            [CliTypes.Claude, CliTypes.Codex, CliTypes.Gemini, CliTypes.Antigravity],
+            [CliTypes.Claude, CliTypes.Codex, CliTypes.Antigravity],
             report.Clis.Select(c => c.CliType).ToArray());
         Assert.All(report.Clis, c => Assert.False(c.Installed));
         Assert.False(report.AnyReady);

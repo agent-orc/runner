@@ -45,16 +45,6 @@ public class CliCapabilitiesTests
     }
 
     [Fact]
-    public void Gemini_NoReasoning_NoCleanContext_NoResume()
-    {
-        var caps = Runner.Gemini.Capabilities(model: null);
-        Assert.Empty(caps.ThinkingLevels);
-        Assert.False(caps.SupportsThinking);
-        Assert.False(caps.SupportsCleanContext);
-        Assert.False(caps.SupportsResume);     // does not handle ResumeSessionId
-    }
-
-    [Fact]
     public void Capabilities_Null_Model_IsPerCli()
     {
         // Claude needs a specific model to know its ladder → null yields none.

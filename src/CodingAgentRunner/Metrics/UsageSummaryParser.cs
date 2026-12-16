@@ -3,16 +3,16 @@ namespace CodingAgentRunner.Metrics;
 /// <summary>Typed per-turn token counts parsed from an adapter's free-form usage summary.</summary>
 /// <param name="Input">Fresh (non-cached) input tokens.</param>
 /// <param name="Output">Generated output tokens.</param>
-/// <param name="Cached">Cached input tokens (Claude <c>cache_read</c> / Codex+Gemini <c>cached</c>).</param>
-/// <param name="Reasoning">Extended-reasoning output tokens (Codex), 0 when not reported.</param>
+/// <param name="Cached">Cached input tokens (<c>cache_read</c> from Claude and Antigravity, <c>cached</c> from Codex).</param>
+/// <param name="Reasoning">Extended-reasoning output tokens (Codex and Antigravity), 0 when not reported.</param>
 public readonly record struct UsageTokens(long Input, long Output, long Cached, long Reasoning);
 
 /// <summary>
 /// Parses the one-line, free-form usage summary each adapter emits on
 /// <see cref="Events.CliRunEvent.TurnCompleted"/> into typed token counts. Tolerant of
-/// the per-CLI vocabulary differences: Claude reports <c>cache_read=</c> while Codex /
-/// Gemini report <c>cached=</c> (both fold to <see cref="UsageTokens.Cached"/>); unknown
-/// keys (e.g. Gemini's <c>tool_calls=</c>) are ignored. Never throws.
+/// the per-CLI vocabulary differences. Claude and Antigravity report <c>cache_read=</c>
+/// and Codex reports <c>cached=</c>. Both fold to <see cref="UsageTokens.Cached"/>.
+/// Unknown keys are ignored.
 /// </summary>
 public static class UsageSummaryParser
 {

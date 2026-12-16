@@ -4,7 +4,7 @@ namespace CodingAgentRunner.Events;
 
 /// <summary>
 /// One observation about a CLI run. Each per-CLI adapter (Claude / Codex /
-/// Gemini) maps the CLI's native protocol onto this vocabulary; the
+/// Antigravity) maps the CLI's native protocol onto this vocabulary; the
 /// runner and any policy layer consume only this contract — they never parse a
 /// CLI's raw frames directly.
 ///

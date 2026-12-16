@@ -44,7 +44,6 @@ delivered.
 | Codex | `codex app-server` method `turn/steer` `{threadId, input, expectedTurnId}` | Runner queue. The client sends `turn/start` after `turn/completed`. | `turn/interrupt` `{threadId, turnId}` | 0.99.0 (11 Feb 2026) |
 | Antigravity (`antigravity`) | A second `session/prompt` over `agy acp`. Runner replay verified with synthetic ACP v1 frames. | Runner queue | `session/cancel` | Runner enables steer at 1.5.31 (fix for hanging steered prompts) |
 | Antigravity print mode (`agy`) | Queue only | Runner queue | Stop the print process | n/a |
-| Gemini CLI (`gemini`) | Queue only | Runner queue | Stop the Gemini process | n/a |
 
 Details and sources:
 
@@ -83,10 +82,6 @@ Details and sources:
   `google-antigravity` queues and has no steer. ACP v2 (RFD, preview) will allow
   prompts during active work; explicit steer/queue delivery is still an open RFD
   ([PR #1261](https://github.com/agentclientprotocol/agent-client-protocol/pull/1261)).
-- **Gemini CLI.** A second `session/prompt` over ACP aborts the pending one
-  ([issue #30048](https://github.com/google-gemini/gemini-cli/issues/30048)).
-  Steering exists only in the interactive TUI behind `experimental.modelSteering`.
-  The runner's Gemini descriptor is deprecated; it gets queue-only capabilities.
 
 ## Protocols, not SDK packages
 
@@ -336,8 +331,8 @@ attachments, which the runner includes as resolved local paths in the prompt.
 
 ### One-shot fallback
 
-Gemini, agy print mode (`CliTypes.Agy`), and older Codex versions use the fallback. It advertises `Steer=false`,
-`SteerPoint=Unknown`, `NativeQueue=false`, and `Interrupt=true`. `Resume` comes
+Antigravity print mode (`CliTypes.Agy`) and older Codex versions use the fallback.
+It advertises `Steer=false`, `SteerPoint=Unknown`, `NativeQueue=false`, and `Interrupt=true`. `Resume` comes
 from the descriptor. A follow-up accepted with an active turn returns `Queued`.
 When idle, it starts a turn immediately and returns `NewTurn`, or `Queued` with
 `no-active-turn` for a steer request. An interrupt follow-up stops the current
@@ -410,4 +405,3 @@ Rules:
 - Create the follow-up card “Antigravity live capture with agy 1.5.31 or newer”
   once a signed-in CLI is available. Capture the first and second `session/prompt`
   replies.
-- Gemini CLI: steering over ACP is not available; revisit when ACP v2 ships.

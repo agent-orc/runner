@@ -1,8 +1,8 @@
 # CLI stream parsing fixtures
 
-These JSONL captures model the content shapes involved in incident 2417. Each
-supported CLI has its own native stream frame shape. The shared expected file
-contains the exact visible payloads that every adapter must emit.
+These JSONL fixtures model the content shapes involved in incident 2417. The
+Claude, Codex, and Antigravity fixtures use native stream frames. The shared
+expected file contains the exact visible payloads that every adapter must emit.
 
 The fixture matrix covers source code, diffs, HTML, Markdown, an image reference,
 nested JSON, ANSI-coloured UTF-8 logs, and a physical JSONL line longer than

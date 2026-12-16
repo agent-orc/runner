@@ -78,15 +78,6 @@ public sealed class CliRunner
     public ICliDriver Claude => Get(CliTypes.Claude);
     /// <summary>The OpenAI Codex driver. Sugar for <c>Get(CliTypes.Codex)</c>.</summary>
     public ICliDriver Codex => Get(CliTypes.Codex);
-    /// <summary>
-    /// The Google Gemini driver. Sugar for <c>Get(CliTypes.Gemini)</c>.
-    /// <para><b>Deprecated and unsupported</b> — unmaintained; removal is planned
-    /// before 1.0. <b>Antigravity</b> (Google's agentic CLI) supersedes it.</para>
-    /// </summary>
-    [Obsolete("Gemini CLI support is deprecated and unmaintained; removal is planned before 1.0. Use Antigravity (agy) for Google models.")]
-#pragma warning disable CS0618
-    public ICliDriver Gemini => Get(CliTypes.Gemini);
-#pragma warning restore CS0618
     /// <summary>The Google Antigravity (agy) driver. Sugar for <c>Get(CliTypes.Antigravity)</c>.</summary>
     public ICliDriver Antigravity => Get(CliTypes.Antigravity);
 

@@ -20,7 +20,7 @@ public interface ICliCatalog
 
 /// <summary>
 /// The default <see cref="ICliCatalog"/>: a case-insensitive registry built by
-/// <see cref="Register"/>. The built-in descriptors (Claude / Codex / Gemini /
+/// <see cref="Register"/>. The built-in descriptors (Claude / Codex /
 /// Antigravity) are registered when the engine adopts the descriptor model; today
 /// the catalog starts empty and a consumer registers what it needs.
 /// <para>Built once at startup (single-threaded build, then read-only use); it is not

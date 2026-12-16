@@ -10,10 +10,10 @@ public class RunMetricsTests
     private static readonly DateTime T0 = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
     [Theory]
-    // Claude reports cache_read=; Codex/Gemini report cached= — both fold to Cached.
+    // Claude and Antigravity report cache_read=. Codex reports cached= — both fold to Cached.
     [InlineData("input=1234 output=567 cache_read=89", 1234, 567, 89, 0)]
     [InlineData("input=22267 cached=6528 output=10 reasoning=0", 22267, 10, 6528, 0)]
-    [InlineData("input=1000 output=500 cached=100 tool_calls=2", 1000, 500, 100, 0)]   // tool_calls ignored
+    [InlineData("input=1000 output=500 reasoning=20 cache_read=100 total=1520", 1000, 500, 100, 20)]
     [InlineData("input=5 reasoning=42 output=7", 5, 7, 0, 42)]
     [InlineData(null, 0, 0, 0, 0)]
     [InlineData("", 0, 0, 0, 0)]
@@ -88,7 +88,7 @@ public class RunMetricsTests
     public void Recorder_NoOutputOrSession_LeavesThoseMetricsNull()
     {
         var rec = new RunMetricsRecorder();
-        rec.Observe(new CliRunEvent.RunStarted(1, CliTypes.Gemini, null) { RunId = "r", ObservedAt = T0 });
+        rec.Observe(new CliRunEvent.RunStarted(1, CliTypes.Antigravity, null) { RunId = "r", ObservedAt = T0 });
         rec.Observe(new CliRunEvent.RunEnded(RunOutcome.Failed, "boom", 1, 0.5) { RunId = "r", ObservedAt = T0.AddSeconds(1) });
 
         var m = rec.Build();

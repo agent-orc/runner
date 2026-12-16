@@ -25,7 +25,7 @@ internal static class BuiltInDescriptors
 
     /// <summary>A fresh catalog with every built-in descriptor registered.</summary>
     public static CliCatalog DefaultCatalog() => new CliCatalog()
-        .Register(Claude).Register(Codex).Register(Gemini).Register(Antigravity).Register(Agy);
+        .Register(Claude).Register(Codex).Register(Antigravity).Register(Agy);
 
     /// <summary>Resolve a built-in descriptor by CLI type (used by the runner + tests).</summary>
     public static CliDescriptor Get(string cliType) => DefaultCatalog().Get(cliType);
@@ -178,39 +178,6 @@ internal static class BuiltInDescriptors
             foreach (var (key, value) in tuning)
                 argv.AddRange(["-c", $"{key}={value}"]);
     }
-
-    // ── Gemini (deprecated, shared-only) ────────────────────────────────
-
-#pragma warning disable CS0618 // The deprecated Gemini driver stays registered until its pre-1.0 removal.
-    /// <summary>Gemini: <c>gemini -o stream-json</c>, always <c>--skip-trust</c>; shared-only, no resume. <b>Deprecated</b>.</summary>
-    public static readonly CliDescriptor Gemini = new()
-    {
-        CliType = CliTypes.Gemini,
-        GetCliPath = o => o.GeminiPath ?? "gemini",
-        Capabilities = m => Capabilities(CliTypes.Gemini, m, supportsCleanContext: false, supportsResume: false),
-        CanResumeSessionId = static _ => true,
-        InterruptClassifier = InterruptClassifiers.None,
-        Liveness = LivenessSpec.InBandDefault,
-        Parse = (line, runId, stream) => stream == CliStreamKind.Stdout ? GeminiEventAdapter.Map(line, runId) : Array.Empty<CliRunEvent>(),
-        BuildLaunch = GeminiLaunch,
-    };
-
-    private static LaunchSpec GeminiLaunch(CliLaunchContext ctx)
-    {
-        var r = ctx.Request;
-        var argv = new List<string> { "-o", "stream-json" };
-        foreach (var flag in CliPermissionFlags.For(CliTypes.Gemini, r.PermissionMode)) argv.Add(flag);
-        if (!string.IsNullOrWhiteSpace(ctx.ResolvedModel)) { argv.Add("-m"); argv.Add(ctx.ResolvedModel!); }
-        if (!string.IsNullOrEmpty(r.Prompt)) { argv.Add("-p"); argv.Add(r.Prompt); }
-        return new LaunchSpec
-        {
-            Executable = SafeResolve(ctx.CliPath),
-            Argv = argv,
-            WorkingDirectory = r.WorkingDirectory,
-            NormalizedModel = ctx.ResolvedModel,
-        };
-    }
-#pragma warning restore CS0618
 
     // ── Antigravity (agy) ───────────────────────────────────────────────
 

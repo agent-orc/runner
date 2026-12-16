@@ -43,18 +43,6 @@ public sealed class CliPermissionFlagsTests
         => Assert.Empty(CliPermissionFlags.For(CliTypes.Codex, CliPermissionModes.Custom));
 
     [Fact]
-    public void Gemini_Yolo_SkipTrustY()
-        => Assert.Equal(["--skip-trust", "-y"], CliPermissionFlags.For(CliTypes.Gemini, CliPermissionModes.Yolo));
-
-    [Fact]
-    public void Gemini_WorkspaceWrite_AutoEdit_KeepsSkipTrust()
-        => Assert.Equal(["--skip-trust", "--approval-mode", "auto_edit"], CliPermissionFlags.For(CliTypes.Gemini, CliPermissionModes.WorkspaceWrite));
-
-    [Fact]
-    public void Gemini_Custom_StillSkipsTrustToAvoidHang()
-        => Assert.Equal(["--skip-trust"], CliPermissionFlags.For(CliTypes.Gemini, CliPermissionModes.Custom));
-
-    [Fact]
     public void NullMode_NormalizesToYolo()
     {
         Assert.Equal(CliPermissionFlags.For(CliTypes.Claude, CliPermissionModes.Yolo), CliPermissionFlags.For(CliTypes.Claude, null));

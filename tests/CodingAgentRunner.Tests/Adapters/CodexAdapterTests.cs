@@ -65,33 +65,3 @@ public class CodexAdapterTests
         Assert.Equal("update_plan", Assert.IsType<CliRunEvent.ToolStarted>(events[1]).ToolName);
     }
 }
-
-public class GeminiAdapterTests
-{
-    private static System.Collections.Generic.List<CliRunEvent> Map(string line)
-        => GeminiEventAdapter.Map(line, "run-1").ToList();
-
-    [Fact]
-    public void Init_BecomesSessionStarted()
-    {
-        var evt = Assert.Single(Map("""{"type":"init","session_id":"g-1"}"""));
-        Assert.Equal("g-1", Assert.IsType<CliRunEvent.SessionStarted>(evt).SessionId);
-    }
-
-    [Fact]
-    public void AssistantMessage_BecomesOutputDelta_UserMessageIgnored()
-    {
-        Assert.Empty(Map("""{"type":"message","role":"user","content":"my prompt"}"""));
-        var evt = Assert.Single(Map("""{"type":"message","role":"assistant","content":"hi there"}"""));
-        Assert.Equal("hi there", Assert.IsType<CliRunEvent.OutputDelta>(evt).Text);
-    }
-
-    [Fact]
-    public void ResultSuccess_BecomesTurnCompleted_ErrorBecomesTurnFailed()
-    {
-        Assert.IsType<CliRunEvent.TurnCompleted>(
-            Assert.Single(Map("""{"type":"result","status":"success","stats":{"input_tokens":1,"output_tokens":2}}""")));
-        Assert.Equal("error", Assert.IsType<CliRunEvent.TurnFailed>(
-            Assert.Single(Map("""{"type":"result","status":"error"}"""))).Reason);
-    }
-}

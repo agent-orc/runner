@@ -7,7 +7,7 @@ These benchmarks are optional manual runs. They are not part of `dotnet test`, C
 test validation, or the release gate.
 
 - **`AdapterParsingBenchmarks`** — `stream-json` line → typed `CliRunEvent`s, for each
-  of Claude / Codex / Gemini, over a representative transcript (session start, text,
+  of Claude and Codex, over a representative transcript (session start, text,
   tool call, tool result, terminal completion). This is the hottest path; it runs once
   per output line for the whole length of a run.
 - **`UsageParsingBenchmarks`** — `UsageSummaryParser.Parse`, the per-turn usage line →

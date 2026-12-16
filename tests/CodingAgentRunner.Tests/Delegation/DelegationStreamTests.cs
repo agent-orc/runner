@@ -173,8 +173,7 @@ public class DelegationStreamTests
     {
         var runner = new CliRunner();
         Assert.Contains(CliTypes.Claude, runner.SupportedCliTypes);
-        // The convention lives on the descriptor, so a CLI without one (Antigravity,
-        // Gemini) simply materializes nothing.
+        // Antigravity has no delegation convention on its descriptor.
         Assert.Equal(".claude/agents", SubagentRenderers.Claude.DirectoryRelativePath);
         Assert.Equal(".codex/agents", SubagentRenderers.Codex.DirectoryRelativePath);
     }

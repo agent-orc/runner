@@ -6,6 +6,19 @@ top. This is a seed, not a complete history.
 
 ---
 
+### 16 December 2026 — Gemini CLI removal and Codex hosting terms
+
+The owner removed Gemini CLI support. Google models remain available through
+`CliTypes.Agy` and `CliTypes.Antigravity`. Agent Studio handles migration of
+stored `gemini` types in AGT-5063.
+
+The owner also set the OpenAI assessment for hosting Codex with customer
+subscriptions to unclear. The applicability of the Sign in with ChatGPT terms
+to sign-in through the unmodified binary and the treatment of a provider-operated
+per-customer runtime remain open.
+
+_Source: CAR-35 and [Provider terms](../provider-terms.md#openai)._
+
 ### Cheap-subagent delegation is run configuration, and Codex gets the files but not the rule
 Delegation already exists inside Claude Code and Codex, so the library adds no
 spawn API: it writes agent definitions into each CLI's own convention

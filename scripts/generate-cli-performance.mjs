@@ -216,7 +216,7 @@ const payload = {
         id: "windows-local-2026-06-26",
         status: "measured",
         measuredAt,
-        cliVersions: { Claude: "2.1.186", Codex: "0.142.0", Gemini: "0.41.2" }
+        cliVersions: { Claude: "2.1.186", Codex: "0.142.0" }
       },
       {
         id: "agent-runner-01-2026-09-12",

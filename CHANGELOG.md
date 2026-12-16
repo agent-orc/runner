@@ -20,9 +20,16 @@ All notable changes to CodingAgentRunner are recorded here. The format follows
   current turn, and a replacement process can resume the same thread.
 - Antigravity sessions keep one `agy acp` process across turns. agy 1.5.31 and
   newer can steer an active turn. Stop sends `session/cancel`, and a replacement
-  process can load the same conversation. Gemini CLI and agy print sessions
-  deliver follow-ups through the runner's queue.
+  process can load the same conversation. agy print sessions deliver follow-ups
+  through the runner's queue.
 - Recorded Claude Code 2.1.337 steer, queue, and interrupt replays and updated the capture script for Windows and public fixtures.
+
+### Removed
+
+- Gemini CLI support. Removed `CliTypes.Gemini`, `CliRunner.Gemini`,
+  `CliOptions.GeminiPath`, `CliSetup.Gemini`, and `GeminiEventAdapter`.
+  `CliRunner.Get("gemini")` now rejects the unknown CLI type.
+- Use `CliTypes.Agy` or `CliTypes.Antigravity` for Google models.
 
 ### Docs
 

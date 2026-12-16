@@ -14,7 +14,6 @@ public class CliRunnerTests
         // no per-CLI subclasses anymore, the descriptor carries the identity.
         Assert.Equal(CliTypes.Claude, runner.Get("claude").CliType);
         Assert.Equal(CliTypes.Codex, runner.Get("codex").CliType);
-        Assert.Equal(CliTypes.Gemini, runner.Get("gemini").CliType);
         Assert.Equal(CliTypes.Antigravity, runner.Get("antigravity").CliType);
         Assert.Equal(CliTypes.Agy, runner.Get("AGY").CliType);
     }
@@ -32,7 +31,6 @@ public class CliRunnerTests
         var runner = new CliRunner();
         Assert.Equal(CliTypes.Claude, runner.Claude.CliType);
         Assert.Equal(CliTypes.Codex, runner.Codex.CliType);
-        Assert.Equal(CliTypes.Gemini, runner.Gemini.CliType);
         Assert.Equal(CliTypes.Antigravity, runner.Antigravity.CliType);
     }
 
@@ -57,7 +55,7 @@ public class CliRunnerTests
     public void Drivers_CoverEverySupportedCli()
     {
         var runner = new CliRunner();
-        Assert.Equal(5, runner.Drivers.Count);
+        Assert.Equal(4, runner.Drivers.Count);
         Assert.Same(runner.Get(CliTypes.Agy), runner.Agy);
         Assert.DoesNotContain(CliTypes.Agy, CliTypes.All);
     }

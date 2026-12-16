@@ -26,19 +26,9 @@ public class CliValueTypesTests
     [Theory]
     [InlineData("claude", CliPermissionModes.Yolo, "--dangerously-skip-permissions")]
     [InlineData("codex", CliPermissionModes.Yolo, "danger-full-access")]
-    [InlineData("gemini", CliPermissionModes.Yolo, "--skip-trust")]
     public void CliPermissionFlags_YoloMapsPerCli(string cli, string mode, string mustContain)
     {
         Assert.Contains(mustContain, CliPermissionFlags.For(cli, mode));
-    }
-
-    [Fact]
-    public void CliPermissionFlags_GeminiAlwaysSkipsTrust()
-    {
-        // The folder-trust modal must never be reachable in any mode.
-        Assert.Contains("--skip-trust", CliPermissionFlags.For("gemini", CliPermissionModes.Yolo));
-        Assert.Contains("--skip-trust", CliPermissionFlags.For("gemini", CliPermissionModes.ReadOnly));
-        Assert.Contains("--skip-trust", CliPermissionFlags.For("gemini", CliPermissionModes.Custom));
     }
 
     [Fact]
@@ -50,7 +40,7 @@ public class CliValueTypesTests
     [Theory]
     [InlineData("claude", true)]
     [InlineData("codex", true)]
-    [InlineData("gemini", false)]
+    [InlineData(CliTypes.Antigravity, false)]
     public void CliContextModes_SupportsCleanOnlyForRedirectableClis(string cli, bool expected)
     {
         Assert.Equal(expected, CliContextModes.SupportsClean(cli));
@@ -114,9 +104,9 @@ public class CliValueTypesTests
 
     [Theory]
     [InlineData(null, "claude")]                   // unknown / empty -> claude
-    [InlineData("GEMINI", "gemini")]               // case-insensitive
+    [InlineData("CODEX", "codex")]               // case-insensitive
     [InlineData("ANTIGRAVITY", "antigravity")]     // descriptor exists outside the selectable set
-    [InlineData("  gemini  ", "claude")]           // NOT trimmed (unlike CliPermissionModes) → unknown → claude
+    [InlineData("  codex  ", "claude")]           // NOT trimmed (unlike CliPermissionModes) → unknown → claude
     [InlineData("human", "claude")]                // the sentinel is not a selectable driver
     public void CliTypes_Normalize_IsCaseInsensitive_ButDoesNotTrim(string? input, string expected)
         => Assert.Equal(expected, CliTypes.Normalize(input));

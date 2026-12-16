@@ -184,10 +184,6 @@
     {
       "cli": "Antigravity",
       "reason": "agentapi was not found on PATH during measurement."
-    },
-    {
-      "cli": "Gemini",
-      "reason": "gemini 0.41.2 failed before producing stdout because bundle/policies/sandbox-default.toml was missing in the local npm installation."
     }
   ],
   "scenarios": [
@@ -198,8 +194,8 @@
       "description": "Answer-only prompt with no tool use. Prompt: Answer exactly: CAR-OK",
       "sourceTests": [
         {
-          "path": "tests/CodingAgentRunner.Tests/Adapters/ParsingInvariantsTests.cs",
-          "name": "Gemini_UserMessageIgnored_AssistantMessageIsOutput"
+          "path": "tests/CodingAgentRunner.Tests/Adapters/CodexAdapterTests.cs",
+          "name": "AgentMessageItem_BecomesOutputDelta"
         },
         {
           "path": "tests/CodingAgentRunner.Tests/Metrics/RunMetricsTests.cs",
@@ -540,8 +536,7 @@
         "measuredAt": "2026-06-26T11:39:13Z",
         "cliVersions": {
           "Claude": "2.1.186",
-          "Codex": "0.142.0",
-          "Gemini": "0.41.2"
+          "Codex": "0.142.0"
         }
       },
       {

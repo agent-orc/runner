@@ -207,15 +207,6 @@ public class CliDriverArgvTests
     }
 
     [Fact]
-    public void Gemini_UsesStreamJson_AndAlwaysSkipsTrust()
-    {
-        var args = Launch(BuiltInDescriptors.Gemini, Req()).Argv;
-        Assert.Contains("-o", args);
-        Assert.Contains("stream-json", args);
-        Assert.Contains("--skip-trust", args);   // never blocks on the trust modal
-    }
-
-    [Fact]
     public void Antigravity_UsesAgyStdinStreamAndExactModelId()
     {
         var request = Req(model: "gemini-4-argon-low", thinking: "high") with

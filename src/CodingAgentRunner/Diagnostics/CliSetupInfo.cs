@@ -128,35 +128,6 @@ public static class CliSetup
         AutomationNotes = "Install is scriptable. The ChatGPT login is interactive; for headless machines use `codex login --device-auth`, `codex login --with-api-key`, or copy .codex/auth.json from a signed-in machine (officially documented).",
     };
 
-    /// <summary>
-    /// Google Gemini CLI (deprecated in this library; superseded by Antigravity).
-    /// Deliberately NOT <c>[Obsolete]</c>: diagnostics keep reporting the deprecated
-    /// CLI's state until its pre-1.0 removal — reading its setup info is not the act
-    /// the deprecation warns against (selecting it as a driver is).
-    /// </summary>
-    public static readonly CliSetupInfo Gemini = new()
-    {
-#pragma warning disable CS0618 // setup/diagnostics keep reporting the deprecated CLI until its pre-1.0 removal
-        CliType = CliTypes.Gemini,
-#pragma warning restore CS0618
-        DisplayName = "Google Gemini CLI",
-        Command = "gemini",
-        NpmPackage = "@google/gemini-cli",
-        InstallCommands =
-        [
-            "npm install -g @google/gemini-cli",
-        ],
-        LoginSteps =
-        [
-            "Run `gemini` in a terminal; the first run offers a Google-account browser sign-in.",
-            "Non-interactive alternative: set GEMINI_API_KEY (Google AI Studio key), or a Vertex service account via GOOGLE_APPLICATION_CREDENTIALS.",
-        ],
-        ApiKeyEnvVar = "GEMINI_API_KEY",
-        CredentialFiles = [".gemini/oauth_creds.json"],
-        DocsUrl = "https://geminicli.com/docs/get-started/",
-        AutomationNotes = "Install is scriptable. OAuth login is interactive; for headless machines use GEMINI_API_KEY or a service account, or reuse a cached .gemini/oauth_creds.json. Deprecated in this library — prefer Antigravity for new Google integration.",
-    };
-
     /// <summary>Google Antigravity's <c>agy</c> CLI.</summary>
     public static readonly CliSetupInfo Antigravity = new()
     {
@@ -180,7 +151,7 @@ public static class CliSetup
     };
 
     /// <summary>Every supported CLI's setup info, in catalog order.</summary>
-    public static readonly IReadOnlyList<CliSetupInfo> All = [Claude, Codex, Gemini, Antigravity];
+    public static readonly IReadOnlyList<CliSetupInfo> All = [Claude, Codex, Antigravity];
 
     /// <summary>
     /// Resolve setup info by CLI type (case-insensitive). Throws

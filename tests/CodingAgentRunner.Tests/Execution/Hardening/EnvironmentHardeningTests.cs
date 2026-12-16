@@ -18,7 +18,6 @@ public class EnvironmentHardeningTests
         Assert.Equal("1", psi.Environment["NO_COLOR"]);
         Assert.Equal("0", psi.Environment["FORCE_COLOR"]);
         Assert.Equal("1", psi.Environment["CLAUDE_CODE_DISABLE_AUTOUPDATER"]);
-        Assert.Equal("1", psi.Environment["GEMINI_NO_UPDATE_NOTIFIER"]);
         Assert.Equal("1", psi.Environment["CODEX_DISABLE_TIP_OF_THE_DAY"]);
         Assert.Equal("1", psi.Environment["CI"]);
         Assert.Equal("1", psi.Environment["MSBUILDDISABLENODEREUSE"]);

@@ -23,7 +23,7 @@ on top.
 │   Abstractions  CliOptions · ILogger · home/log providers          │
 └────────────────────────────────────────────────────────────────┘
                  ▲ spawns + reads
-        coding-agent CLI (claude · codex · gemini · antigravity · agy)
+        coding-agent CLI (claude · codex · antigravity · agy)
 ```
 
 ## The public surface
@@ -59,8 +59,8 @@ Most uses need five public types — `CliRunner`, `CliOptions`, `CliRunRequest`,
 `CliRunInfo`, and `CliRunEvent`. One layer down the descriptor model is also public
 and inspectable: `CliDescriptor`, `ICliCatalog` / `CliCatalog`, and the launch-time
 `LaunchSpec` / `CliLaunchContext`. The per-CLI stream-json adapters are public too —
-`ClaudeEventAdapter`, `CodexEventAdapter`, `GeminiEventAdapter`,
-`AntigravityEventAdapter`, and `AgyEventAdapter` expose a static `Map(line, runId)`
+`ClaudeEventAdapter`, `CodexEventAdapter`, `AntigravityEventAdapter`, and
+`AgyEventAdapter` expose a static `Map(line, runId)`
 for isolated frames. To replay a whole agy run in order, create one
 `AgyEventAdapter` and call `Parse(line, runId, stream)` for each line. The adapter
 retains session and tool state for that run. The built-in descriptors and the run
@@ -145,7 +145,7 @@ Unknown stderr remains lossless via `CliRunEvent.Unknown.RawDetail`.
 ### Cross-CLI normalization
 The three CLIs speak the same ideas in different dialects: a session start is a
 `system` frame in Claude, a `thread.started` in Codex, an `init` in Antigravity; the
-id it carries is `session_id` in two and `thread_id` in the third; the cached-token
+id it carries uses `session_id`, `thread_id`, or `conversation_id`; the cached-token
 field has three different names. The adapters fold all of that onto one event
 vocabulary, so a consumer's run logic is written once and never branches on the CLI
 (or the model). Parsing is by frame *type*, never by model — the model is metadata, so
@@ -229,7 +229,7 @@ follow-ups while a turn is running. Claude keeps a stream-json process open
 across turns and uses the CLI's queue and interrupt request. Codex 0.99.0 and
 newer keep one app-server process and use `turn/steer`, `turn/interrupt`, and
 `thread/resume` on the session's thread. Codex starts queued input after
-`turn/completed`. Older Codex versions, Gemini, and Antigravity use one process
+`turn/completed`. Older Codex versions and agy print mode use one process
 per turn. The fallback session owns the queue and waits for process exit and
 cleanup before launching the next turn. Sessions pass the last compatible CLI
 conversation ID to a new process when the descriptor supports resume.
@@ -279,7 +279,7 @@ Two **built-in probes** ship with the library:
   quota. Data is as old as the last Codex run; pair it with the event harvest
   for live figures.
 
-Gemini is deprecated (no probe); Antigravity exposes no quota surface to probe
+Antigravity exposes no quota surface to probe
 today. The `IQuotaProbe` seam stays open for consumer-supplied probes.
 
 `CliOptions.WaitOnQuota` adds an optional wait branch after a typed quota-limit
@@ -347,7 +347,6 @@ the event stream never references the package.
 |-----|---------|--------|---------|------------------|-------|
 | Claude Code | `claude` | supported | clean or shared | Claude adapter | First-class driver. |
 | OpenAI Codex | `codex` | supported | clean or shared | Codex adapter | First-class driver, including reasoning-model liveness metadata. |
-| Google Gemini | `gemini` | deprecated (`[Obsolete]`) | shared only | Gemini adapter | Unsupported. Public surface marked `[Obsolete]`; the driver still resolves, removal planned before 1.0. |
 | Google Antigravity print mode | `agy` | opt-in | shared only | `AgyEventAdapter` | Explicit selection through `CliRunner.Agy`. |
 | Google Antigravity | `antigravity` | compatibility driver | shared only | Antigravity adapter | Existing launch and event contract. |
 
@@ -366,8 +365,7 @@ the repository contents, the prompt size, or whether repo instruction files are 
   session history and any other CLI-level state are visible to the run.
 
 Claude and Codex can redirect their home/config directory, so they support both modes.
-Gemini and Antigravity currently expose no clean-home redirect in this runner, so they
-are shared-only. In both modes the working directory remains the same: versioned repo
+Antigravity runs in shared mode. In both modes the working directory remains the same: versioned repo
 files and repo-local instructions such as `AGENTS.md` / `CLAUDE.md` still load from the
 checkout.
 

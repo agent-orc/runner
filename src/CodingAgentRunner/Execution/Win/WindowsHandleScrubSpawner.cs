@@ -12,7 +12,7 @@ namespace CodingAgentRunner.Execution.Win;
 /// inheritable. The default <see cref="Process"/> API on Windows sets
 /// <c>bInheritHandles=TRUE</c> and inherits ALL inheritable handles in the
 /// parent's table — sockets, file watchers, ConPTY consoles, ETW listeners, and
-/// any random library's global state. A Node-based CLI (Claude / Codex / Gemini)
+/// any random library's global state. A Node-based CLI (Claude / Codex)
 /// inherits those handles and may stat / read them during init, blocking on a
 /// handle it has no business owning.
 ///

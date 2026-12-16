@@ -5,8 +5,7 @@ using Xunit;
 namespace CodingAgentRunner.Tests.Adapters;
 
 /// <summary>
-/// Cross-CLI parsing invariants + gap coverage for the three frame adapters
-/// (Claude / Codex / Gemini). The adapters must be pure + total: any line —
+/// Cross-CLI parsing invariants + gap coverage for the Claude and Codex adapters. The adapters must be pure + total: any line —
 /// malformed JSON, a non-object payload, an unknown frame type — yields events
 /// (possibly just <see cref="CliRunEvent.Unknown"/>) and NEVER throws. These run
 /// every adapter against a shared adversarial battery, plus a few documented
@@ -18,7 +17,6 @@ public class ParsingInvariantsTests
     [
         ("claude", ClaudeEventAdapter.Map),
         ("codex",  CodexEventAdapter.Map),
-        ("gemini", GeminiEventAdapter.Map),
     ];
 
     /// <summary>Lines that are not a JSON object an adapter can read → zero events (never an exception).</summary>
@@ -84,33 +82,6 @@ public class ParsingInvariantsTests
     {
         var e = CodexEventAdapter.Map("{\"type\":\"session_meta\",\"session_id\":\"abc-123\"}", "r").Single();
         Assert.Equal("abc-123", Assert.IsType<CliRunEvent.SessionStarted>(e).SessionId);
-    }
-
-    [Fact]
-    public void Gemini_ToolResult_FlagsErrorByPresenceOfErrorField()
-    {
-        var ok = GeminiEventAdapter.Map("{\"type\":\"tool_result\",\"name\":\"read_file\",\"output\":\"line1\\nline2\"}", "r").Single();
-        Assert.False(Assert.IsType<CliRunEvent.ToolCompleted>(ok).IsError);
-
-        var err = GeminiEventAdapter.Map("{\"type\":\"tool_result\",\"name\":\"read_file\",\"error\":\"boom\"}", "r").Single();
-        Assert.True(Assert.IsType<CliRunEvent.ToolCompleted>(err).IsError);
-    }
-
-    [Fact]
-    public void Gemini_UserMessageIgnored_AssistantMessageIsOutput()
-    {
-        Assert.Empty(GeminiEventAdapter.Map("{\"type\":\"message\",\"role\":\"user\",\"content\":\"hi\"}", "r"));
-        var a = GeminiEventAdapter.Map("{\"type\":\"message\",\"role\":\"assistant\",\"content\":\"hello\"}", "r").Single();
-        Assert.Equal("hello", Assert.IsType<CliRunEvent.OutputDelta>(a).Text);
-    }
-
-    [Fact]
-    public void Gemini_ResultStatus_SuccessIsTurnCompleted_OtherwiseTurnFailed()
-    {
-        Assert.IsType<CliRunEvent.TurnCompleted>(
-            GeminiEventAdapter.Map("{\"type\":\"result\",\"status\":\"success\",\"stats\":{\"input_tokens\":10,\"output_tokens\":5}}", "r").Single());
-        Assert.IsType<CliRunEvent.TurnFailed>(
-            GeminiEventAdapter.Map("{\"type\":\"result\",\"status\":\"error\"}", "r").Single());
     }
 
     private static List<CliRunEvent> AssertNoThrow(Func<string, string, IEnumerable<CliRunEvent>> map, string line)

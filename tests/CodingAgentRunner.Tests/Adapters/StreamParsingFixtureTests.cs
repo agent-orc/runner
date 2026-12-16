@@ -21,7 +21,6 @@ public class StreamParsingFixtureTests
     {
         yield return ["claude"];
         yield return ["codex"];
-        yield return ["gemini"];
         yield return ["antigravity"];
     }
 
@@ -58,7 +57,7 @@ public class StreamParsingFixtureTests
     {
         "claude" => ClaudeEventAdapter.Map(line, "fixture-run"),
         "codex" => CodexEventAdapter.Map(line, "fixture-run", CliStreamKind.Stdout),
-        "gemini" or "antigravity" => GeminiEventAdapter.Map(line, "fixture-run"),
+        "antigravity" => AntigravityEventAdapter.Map(line, "fixture-run"),
         _ => throw new ArgumentOutOfRangeException(nameof(cli), cli, "Unknown fixture CLI."),
     };
 

@@ -83,12 +83,6 @@ public class CliThinkingLevelsTests
         Assert.Equal("max", CliThinkingLevels.Normalize("codex", "gpt-6.1-terra", "max"));
     }
 
-    [Fact]
-    public void Gemini_NeverHasLevels()
-    {
-        Assert.Empty(CliThinkingLevels.For("gemini", "gemini-pro"));
-    }
-
     [Theory]
     [InlineData("claude-haiku-5-5", "medium")]
     [InlineData("claude-opus-5-5", "medium")]

@@ -9,7 +9,7 @@ namespace CodingAgentRunner.Execution;
 /// (<see cref="System.Diagnostics.Process"/>) or via a pseudo-terminal.
 ///
 /// <para>
-/// Why this exists. Node-based CLIs (Claude Code, Codex, Gemini) on Windows
+/// Why this exists. Node-based CLIs (Claude Code and Codex) on Windows
 /// block-buffer <c>process.stdout</c> when stdout is a pipe instead of a terminal:
 /// only the first init frame slips through, then everything else stays in the Node
 /// side's 4–8 KB write buffer until process exit. From the runner's perspective the

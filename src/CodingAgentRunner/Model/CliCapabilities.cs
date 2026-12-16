@@ -43,7 +43,7 @@ public sealed record CliCapabilities
     /// during extended thinking (Codex's reasoning at higher effort can run silent for
     /// minutes). A consumer reads this to widen the watchdog silence budget for such a
     /// run so "silent but pinging" is never mistaken for a hang. False for CLIs that go
-    /// quiet while thinking (Claude / Gemini).
+    /// quiet while thinking.
     /// </summary>
     public bool EmitsHeartbeatDuringThinking { get; init; }
 

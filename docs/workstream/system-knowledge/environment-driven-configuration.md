@@ -11,9 +11,9 @@
 "consumer-supplied configuration for the runner." Everything is optional with
 sane defaults. Notable members:
 
-- `ClaudePath` / `CodexPath` / `AntigravityPath` / `GeminiPath` — explicit
-  path/command per CLI; the CLI name on `PATH` is used when none is given.
-  (`GeminiPath` is `[Obsolete]`.)
+- `ClaudePath`, `CodexPath`, `AntigravityPath`, and `AgyPath` set executable
+  paths. The Antigravity drivers check the native install path before PATH
+  when their path option is unset.
 - `EnvironmentOverrides` — extra environment variables applied to **every**
   spawned CLI process.
 - `AllowAgentGitMutation` — when true, the git guard is disabled.

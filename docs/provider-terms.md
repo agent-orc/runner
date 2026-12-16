@@ -18,7 +18,13 @@ and in a product.
 | Owner's own installation, subscription sign-in | Allowed, with grey edges | Allowed on trusted private servers, one `auth.json` per runner | Allowed since the December revision |
 | Owner's own installation, API key | Allowed | Allowed (recommended for automation) | Allowed |
 | Product; customer signs in to the unmodified CLI on infrastructure the customer controls | Allowed for the unmodified binary; not for an Agent SDK app offering claude.ai login without approval | Unclear, leaning allowed; minting tokens for a paid app needs partner approval | Unclear, leaning allowed |
-| Product hosting the CLI on our servers with customer subscriptions | Allowed under the Commercial Terms for the unmodified binary, each user with own credentials; unclear whether a persisted token in a hosted sandbox counts as "store" | Not allowed without OpenAI approval | Unclear, high risk |
+| Product hosting the CLI on our servers with customer subscriptions | Allowed under the Commercial Terms for the unmodified binary, each user with own credentials; unclear whether a persisted token in a hosted sandbox counts as "store" | Unclear | Unclear, high risk |
+
+The Sign in with ChatGPT terms govern third-party apps that offer ChatGPT sign-in
+and require token storage "local and under the user's control" and requests from
+"a remote runtime only that user controls" for remote use, but it remains open
+whether the terms apply when a customer signs in to the unmodified `codex` binary
+and whether a per-customer machine we operate qualifies as that runtime.
 
 What follows for the runner: it drives the unmodified official binaries
 (`claude`, `codex app-server`, `agy acp`) and leaves sign-in to the vendor's own
@@ -97,6 +103,7 @@ flow. It does not read, copy or forward credentials.
   use.
 - [Gemini CLI terms](https://geminicli.com/docs/resources/tos-privacy): Antigravity
   CLI replaced Gemini CLI for unpaid and Google One users on 18 Jun 2026.
+  CodingAgentRunner no longer runs Gemini CLI.
 
 ## Data use
 

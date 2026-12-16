@@ -4,21 +4,10 @@ Observations worth tracking that are **not yet decisions** — risks, rough edge
 and deprecations in flight. Each entry is checkable against the repo. This page
 stays sparse on purpose: no invented signals.
 
-## Deprecation in flight: Gemini
-
-Gemini's public surface (`CliTypes.Gemini`, `CliRunner.Gemini`,
-`CliOptions.GeminiPath`) is marked `[Obsolete]`; the driver still resolves for
-existing consumers, and removal is planned before 1.0. Antigravity (`agentapi`)
-is the maintained Google path. Watch: the removal will be a breaking change and
-needs a version boundary.
-_Source: README "Supported agents"; `CliOptions.cs` `[Obsolete]` attribute._
-
 ## Antigravity is shipped but not default-selectable
 
 The Antigravity driver exists but is deliberately kept out of `CliTypes.All`
-until a consumer migrates onto it. It currently reuses the Gemini adapter.
-Watch: the day a consumer adopts it, the default set and possibly the adapter
-need revisiting.
+until a consumer migrates onto it. Antigravity has its own stream adapters.
 _Source: README "Supported agents" table and note._
 
 ## Pre-1.0 public API
