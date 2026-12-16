@@ -96,6 +96,16 @@ public interface ICliDriver
     CliCleanContextLease AcquireCleanContext()
         => throw new InvalidOperationException($"{CliType} does not support clean contexts.");
 
+    /// <summary>Create a caller-owned clean-context lease seeded from a signed-in CLI config directory.</summary>
+    /// <param name="sourceHome">The CLI config directory itself, containing the credential file and optional base config.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="sourceHome"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="sourceHome"/> is empty, whitespace, or an invalid path.</exception>
+    /// <exception cref="DirectoryNotFoundException">The specified directory does not exist.</exception>
+    /// <exception cref="FileNotFoundException">A required credential file is missing from the specified directory.</exception>
+    /// <exception cref="InvalidOperationException">The CLI does not support clean contexts, or the home could not be prepared.</exception>
+    CliCleanContextLease AcquireCleanContext(string sourceHome)
+        => throw new InvalidOperationException($"{CliType} does not support clean contexts.");
+
     /// <summary>
     /// What this CLI + model can do — supported reasoning levels, clean-context and
     /// resume support, and any CLI-specific knobs. Lets a UI render exactly the

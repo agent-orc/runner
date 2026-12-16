@@ -91,7 +91,11 @@ public sealed record CliTurnInput(string Prompt)
     /// <summary>Context isolation for the turn. Defaults to the CLI's shared context.</summary>
     public string ContextMode { get; init; } = CliContextModes.Shared;
 
-    /// <inheritdoc cref="CliRunRequest.CleanContextLease"/>
+    /// <summary>
+    /// A caller-owned clean-context lease for the session. Supply it on the first turn
+    /// when the session request has no lease. Later turns can omit it or repeat the same lease.
+    /// Keep it alive until the session closes.
+    /// </summary>
     public CliCleanContextLease? CleanContextLease { get; init; }
 
     /// <inheritdoc cref="CliRunRequest.ExtraEnvironment"/>
@@ -124,6 +128,13 @@ public sealed record CliSessionRequest
 
     /// <inheritdoc cref="CliRunRequest.ResumeSessionId"/>
     public string? ResumeSessionId { get; init; }
+
+    /// <summary>
+    /// A caller-owned clean-context lease for all session processes, including replacements
+    /// that resume a conversation. It overrides the turn's context mode and must belong to
+    /// the selected CLI. Keep it alive until the session closes.
+    /// </summary>
+    public CliCleanContextLease? CleanContextLease { get; init; }
 
     /// <summary>Time to keep an idle session open. Defaults to fifteen minutes.</summary>
     public TimeSpan IdleTimeout { get; init; } = TimeSpan.FromMinutes(15);

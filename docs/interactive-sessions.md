@@ -144,8 +144,16 @@ A second explicit start while a turn is active throws
 `InvalidOperationException`. Automatic turns reuse the current launch options and
 take their text and attachments from the follow-ups. Sessions use the shared CLI
 context by default. When a turn requests a clean context, the session retains a
-runner-owned clean home until session close. Caller-supplied leases remain
-caller-owned.
+runner-owned clean home until session close.
+
+For Codex and Claude, supply a lease using `CliSessionRequest.CleanContextLease`
+or `CliTurnInput.CleanContextLease` on the first turn. The lease overrides
+`ContextMode` and is used by subsequent turns and replacement processes that
+resume the conversation. Later turns may omit it or repeat the same lease.
+Supplying a different lease raises `InvalidOperationException`. Opening a
+session with a disposed lease or one belonging to another CLI raises
+`ArgumentException`. Keep the lease alive until the session closes, then
+dispose it in the host.
 
 ### Claude Code sessions
 

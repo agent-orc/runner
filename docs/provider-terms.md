@@ -87,6 +87,8 @@ flow. It does not read, copy or forward credentials.
 - [Terms of Use](https://openai.com/policies/terms-of-use/) (16 Jan 2026): no
   programmatic extraction of output, no shared credentials.
 
+See [One sign-in per concurrent Codex process](cli-setup.md#one-sign-in-per-concurrent-codex-process) for choosing a signed-in home for each run or session.
+
 ## Google
 
 - [Antigravity Terms](https://antigravity.google/terms), revised around

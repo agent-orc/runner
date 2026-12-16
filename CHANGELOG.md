@@ -24,6 +24,9 @@ All notable changes to CodingAgentRunner are recorded here. The format follows
   through the runner's queue.
 - Recorded Claude Code 2.1.337 steer, queue, and interrupt replays and updated the capture script for Windows and public fixtures.
 - Added a recorded agy 1.5.31 steer replay that checks turn completion after the steer reply.
+- Codex and Claude drivers accept a signed-in CLI config directory through
+  `AcquireCleanContext(sourceHome)`. Open a session or start its first turn with
+  a supplied lease to use that home across turns and process replacements.
 
 ### Removed
 

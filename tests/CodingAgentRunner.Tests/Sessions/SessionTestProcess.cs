@@ -4,6 +4,7 @@ using System.Text;
 using System.Threading.Channels;
 using CodingAgentRunner.Abstractions;
 using CodingAgentRunner.Attachments;
+using CodingAgentRunner.Execution;
 using CodingAgentRunner.Model;
 using CodingAgentRunner.Sessions;
 
@@ -15,7 +16,8 @@ internal sealed class SessionTestProcess(IAttachmentResolver? attachments = null
     public string Root { get; } = Directory.CreateTempSubdirectory("car-test-session-").FullName;
     public Channel<Child> Launches { get; } = Channel.CreateUnbounded<Child>();
 
-    public Task<ICliSession> OpenAsync(CancellationToken ct, string? resume = null, TimeSpan? idle = null, string? model = null) =>
+    public Task<ICliSession> OpenAsync(CancellationToken ct, string? resume = null, TimeSpan? idle = null,
+        string? model = null, CliCleanContextLease? lease = null) =>
         new CliRunner(new CliOptions { CodexPath = "codex", AntigravityPath = "agy", Spawner = this,
             AttachmentResolver = attachments }).OpenSessionAsync(new CliSessionRequest
         {
@@ -24,6 +26,7 @@ internal sealed class SessionTestProcess(IAttachmentResolver? attachments = null
             ResumeSessionId = resume,
             IdleTimeout = idle ?? TimeSpan.FromMinutes(15),
             Model = model,
+            CleanContextLease = lease,
         }, ct);
 
     public CliSpawn Spawn(ProcessStartInfo startInfo)
@@ -54,7 +57,8 @@ internal sealed class SessionTestProcess(IAttachmentResolver? attachments = null
             placeholder.ArgumentList.Add("set /p CAR_TEST_HOLD=");
         }
         var process = Process.Start(placeholder)!;
-        Launches.Writer.TryWrite(new Child(process, remote, startInfo.ArgumentList.ToArray()));
+        startInfo.Environment.TryGetValue("CODEX_HOME", out var codexHome);
+        Launches.Writer.TryWrite(new Child(process, remote, startInfo.ArgumentList.ToArray(), codexHome));
         // Retain the placeholder's stdin until its process exits on all platforms.
         return new CliSpawn(process, local, new StreamReader(local), new StreamReader(Stream.Null));
     }
@@ -79,13 +83,14 @@ internal sealed class SessionTestProcess(IAttachmentResolver? attachments = null
 
     public void Dispose() => Directory.Delete(Root, recursive: true);
 
-    internal sealed class Child(Process process, Stream remote, string[] arguments) : IDisposable
+    internal sealed class Child(Process process, Stream remote, string[] arguments, string? codexHome) : IDisposable
     {
         private readonly StreamReader _reader = new(remote, leaveOpen: true);
         private readonly StreamWriter _writer = new(remote, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
 
         private bool _disposed;
         public string[] Arguments { get; } = arguments;
+        public string? CodexHome { get; } = codexHome;
         public Task<string?> ReadAsync(CancellationToken ct) => _reader.ReadLineAsync(ct).AsTask();
         public Task WriteAsync(string line, CancellationToken ct) => _writer.WriteLineAsync(line.AsMemory(), ct);
 

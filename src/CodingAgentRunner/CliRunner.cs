@@ -88,6 +88,7 @@ public sealed class CliRunner
     public IReadOnlyCollection<ICliDriver> Drivers => _drivers.Values;
 
     /// <summary>Open an idle session using the selected built-in descriptor.</summary>
+    /// <exception cref="ArgumentException">The working directory is invalid or a supplied lease is disposed or belongs to a different CLI.</exception>
     public Task<ICliSession> OpenSessionAsync(CliSessionRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -98,6 +99,8 @@ public sealed class CliRunner
             throw new ArgumentOutOfRangeException(nameof(request), "The session idle timeout must be positive.");
 
         var engine = (CliRunEngine)Get(request.CliType);
+        if (engine.CleanContextLeaseError(request.CleanContextLease) is { } error)
+            throw new ArgumentException(error, nameof(request));
         request = request with { WorkingDirectory = Path.GetFullPath(request.WorkingDirectory) };
         return engine.CliType switch
         {

@@ -142,18 +142,32 @@ internal static class CleanContextPreparer
     /// <summary>
     /// Build a clean context from a descriptor's <see cref="CleanContextSpec"/> — the
     /// data-driven path the engine uses (the per-CLI recipe lives on the descriptor, the
-    /// mechanics here). The source dir is <c>{userHome}/{spec.SourceConfigDirName}</c>.
+    /// mechanics here). The source is the explicit CLI config directory or the
+    /// descriptor's config directory under the user home.
     /// </summary>
-    public static CliCleanContextLease? PrepareFromSpec(string cliType, CleanContextSpec spec, string? userHome, ILogger? logger = null)
+    public static CliCleanContextLease? PrepareFromSpec(string cliType, CleanContextSpec spec, string? userHome,
+        ILogger? logger = null, string? sourceHome = null)
     {
-        var source = string.IsNullOrWhiteSpace(userHome) ? null : Path.Combine(userHome, spec.SourceConfigDirName);
+        string? source;
+        if (sourceHome is not null)
+        {
+            source = Path.GetFullPath(sourceHome);
+            if (!Directory.Exists(source))
+                throw new DirectoryNotFoundException($"CLI config directory '{source}' does not exist.");
+        }
+        else
+        {
+            source = string.IsNullOrWhiteSpace(userHome) ? null : Path.Combine(userHome, spec.SourceConfigDirName);
+        }
+
         return Prepare(
             cliType,
             spec.EnvVar,
             source,
             spec.LinkedSeedFiles,
             spec.CopiedSeedFiles,
-            logger);
+            logger,
+            requireCredentials: sourceHome is not null);
     }
 
     private static CliCleanContextLease? Prepare(
@@ -162,7 +176,8 @@ internal static class CleanContextPreparer
         string? sourceDir,
         IReadOnlyList<string> linkedSeedFiles,
         IReadOnlyList<string> copiedSeedFiles,
-        ILogger? logger)
+        ILogger? logger,
+        bool requireCredentials = false)
     {
         string tempHome;
         try
@@ -175,7 +190,7 @@ internal static class CleanContextPreparer
         }
         catch (Exception ex)
         {
-            logger?.LogWarning(ex, "Could not create clean-context temp home for {Cli}; falling back to shared", cliType);
+            logger?.LogWarning(ex, "Could not create clean-context temp home for {Cli}", cliType);
             return null;
         }
 
@@ -191,11 +206,19 @@ internal static class CleanContextPreparer
             },
         };
 
-        SeedFiles(linkedSeedFiles, linked: true);
-        SeedFiles(copiedSeedFiles, linked: false);
-
         var env = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [envVar] = tempHome };
-        return new CliCleanContextLease(cliType, tempHome, env, sources, logger);
+        var lease = new CliCleanContextLease(cliType, tempHome, env, sources, logger);
+        try
+        {
+            SeedFiles(linkedSeedFiles, linked: true);
+            SeedFiles(copiedSeedFiles, linked: false);
+            return lease;
+        }
+        catch
+        {
+            lease.Dispose();
+            throw;
+        }
 
         void SeedFiles(IReadOnlyList<string> seedFiles, bool linked)
         {
@@ -206,13 +229,20 @@ internal static class CleanContextPreparer
                 var dst = Path.Combine(tempHome, rel);
                 try
                 {
-                    if (!File.Exists(src)) continue;
+                    if (!File.Exists(src))
+                    {
+                        if (requireCredentials && linked)
+                            throw new FileNotFoundException($"CLI credential file '{src}' does not exist.", src);
+                        continue;
+                    }
                     var dstDir = Path.GetDirectoryName(dst);
                     if (!string.IsNullOrEmpty(dstDir)) Directory.CreateDirectory(dstDir);
                     var method = linked
                         ? LinkOrCopy(src, dst, logger)
                         : SeedFileMethod.Copy;
                     if (!linked) File.Copy(src, dst, overwrite: true);
+                    if (requireCredentials && linked && !File.Exists(dst))
+                        throw new FileNotFoundException($"CLI credential file '{src}' could not be linked.", src);
                     sources.Add(new CliContextSource
                     {
                         Kind = CliContextSourceKinds.GlobalConfig,
@@ -222,7 +252,7 @@ internal static class CleanContextPreparer
                         Detail = $"{Describe(method)} from {src}",
                     });
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (!requireCredentials)
                 {
                     // A failed seed is not fatal: auth may come from an env var
                     // (ANTHROPIC_API_KEY / Codex auth) instead of the file, so the

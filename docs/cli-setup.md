@@ -107,10 +107,29 @@ per CLI:
 - **Antigravity** — no documented headless token path; the first sign-in per
   machine needs the interactive URL + code flow.
 
-Seeding a credential file is the same mechanism the library's own clean-context
-mode uses (it copies exactly these files into a per-run home — see
-[architecture.md](architecture.md), context modes). Treat the files like
-passwords.
+The library's clean contexts seed credential files and base config into an
+isolated home. Treat credential files like passwords.
+
+## One sign-in per concurrent Codex process
+
+OpenAI's CI/CD authentication guidance says, "Use one `auth.json` per runner or
+per serialized workflow stream." It also says, "Do not share the same file across
+concurrent jobs or multiple machines." [OpenAI's CI/CD authentication guidance](https://learn.chatgpt.com/docs/auth/ci-cd-auth)
+
+Keep one signed-in Codex home per concurrent process. Pass the selected home to
+`runner.Codex.AcquireCleanContext(sourceHome)`, where `sourceHome` is the directory
+containing `auth.json` and optional `config.toml`. The runner links the credential
+file when the filesystem permits it and copies the base config. A missing
+directory raises `DirectoryNotFoundException`. A missing credential file raises
+`FileNotFoundException`. Both errors name the missing path. The parameterless
+overload seeds from `~/.codex`.
+
+Pass the lease as `CliRunRequest.CleanContextLease` for one run or
+`CliSessionRequest.CleanContextLease` when opening a session. The first turn can
+also supply it through `CliTurnInput.CleanContextLease`. Keep the selected home
+assigned to that run or session until it finishes, then dispose the lease.
+A session uses the lease for replacement processes that resume its conversation.
+See [session lease options](interactive-sessions.md#opening-and-using-a-session).
 
 ## Why the library doesn't auto-install
 

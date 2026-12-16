@@ -60,13 +60,17 @@ internal sealed class ClaudeCliSession : ICliSession
         {
             var turn = new Turn(NewId());
             var options = SessionLaunchOptions.Snapshot(input);
-            var useExistingOptions = SessionLaunchOptions.Equal(options, DefaultOptions);
+            var useExistingOptions = SessionLaunchOptions.Equal(options with { CleanContextLease = null }, DefaultOptions);
             lock (_gate)
             {
                 ValidateOpen(ct);
                 if (_active is not null || _child?.Stopping == true)
                     throw new InvalidOperationException("A turn is already active. Send a follow-up to add input.");
-                if (_child is not null && !useExistingOptions && !SessionLaunchOptions.Equal(options, _options))
+                var retained = _options.CleanContextLease ?? _request.CleanContextLease;
+                var lease = SessionLaunchOptions.ResolveCleanContextLease(retained, options.CleanContextLease);
+                options = options with { CleanContextLease = lease };
+                if (_child is not null && (!ReferenceEquals(lease, retained)
+                    || !useExistingOptions && !SessionLaunchOptions.Equal(options, _options with { CleanContextLease = retained })))
                     throw new InvalidOperationException("Claude launch options are fixed while its session process is open.");
             }
             var (prepared, error) = await _engine.PrepareAttachmentsAsync(
@@ -80,8 +84,15 @@ internal sealed class ClaudeCliSession : ICliSession
                     return new CliTurnHandle(turn.Id, turn.Completion.Task);
                 }
 
-                if (_child is null && !useExistingOptions)
-                    _options = options;
+                if (_child is null)
+                {
+                    if (_engine.CleanContextLeaseError(options.CleanContextLease) is { } leaseError)
+                    {
+                        End(turn, RunOutcome.Failed, leaseError);
+                        return new CliTurnHandle(turn.Id, turn.Completion.Task);
+                    }
+                    _options = useExistingOptions ? _options with { CleanContextLease = options.CleanContextLease } : options;
+                }
                 StartTurn(turn, prepared!.Request.Prompt, ct);
                 return new CliTurnHandle(turn.Id, turn.Completion.Task);
             }
@@ -252,7 +263,7 @@ internal sealed class ClaudeCliSession : ICliSession
         try
         {
             var options = _options;
-            var context = options.CleanContextLease;
+            var context = options.CleanContextLease ?? _request.CleanContextLease;
             if (context is null && CliContextModes.Normalize(options.ContextMode) == CliContextModes.Clean)
                 context = _ownedContext ??= _engine.AcquireUnseededCleanContext();
 

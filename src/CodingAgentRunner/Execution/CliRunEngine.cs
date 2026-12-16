@@ -83,17 +83,24 @@ internal sealed class CliRunEngine : ICliDriver
     /// <inheritdoc />
     public CliCleanContextLease AcquireCleanContext() => AcquireCleanContext(seedFromUserHome: true);
 
+    /// <inheritdoc />
+    public CliCleanContextLease AcquireCleanContext(string sourceHome)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceHome);
+        return AcquireCleanContext(seedFromUserHome: false, sourceHome: sourceHome);
+    }
+
     // Interactive Claude uses the vendor's sign-in in whichever CLI context
     // the caller selected. A new isolated home starts without imported files.
     internal CliCleanContextLease AcquireUnseededCleanContext() => AcquireCleanContext(seedFromUserHome: false);
 
-    private CliCleanContextLease AcquireCleanContext(bool seedFromUserHome)
+    private CliCleanContextLease AcquireCleanContext(bool seedFromUserHome, string? sourceHome = null)
     {
         if (_descriptor.CleanContext is not { } spec)
             throw new InvalidOperationException($"{CliType} does not support clean contexts.");
 
         var userHome = seedFromUserHome ? Home.GetUserHome() : null;
-        return CleanContextPreparer.PrepareFromSpec(CliType, spec, userHome, Logger)
+        return CleanContextPreparer.PrepareFromSpec(CliType, spec, userHome, Logger, sourceHome)
             ?? throw new InvalidOperationException($"Could not prepare a clean context for {CliType}.");
     }
 
@@ -335,14 +342,20 @@ internal sealed class CliRunEngine : ICliDriver
             foreach (var kv in request.Tuning)
                 if (string.IsNullOrWhiteSpace(kv.Key))
                     return "Tuning keys cannot be empty.";
-        if (request.CleanContextLease is { } suppliedLease)
+        return CleanContextLeaseError(request.CleanContextLease)
+            ?? CliLaunchExtensions.Validate(CliType, request.LaunchExtensions);
+    }
+
+    internal string? CleanContextLeaseError(CliCleanContextLease? suppliedLease)
+    {
+        if (suppliedLease is not null)
         {
             if (suppliedLease.IsDisposed)
                 return "CleanContextLease has already been disposed.";
             if (!string.Equals(suppliedLease.CliType, CliType, StringComparison.OrdinalIgnoreCase))
                 return $"CleanContextLease belongs to '{suppliedLease.CliType}', not '{CliType}'.";
         }
-        return CliLaunchExtensions.Validate(CliType, request.LaunchExtensions);
+        return null;
     }
 
     private async Task<(CliRunInfo? Run, string? Error)> StartCoreAsync(

@@ -1,7 +1,17 @@
+using CodingAgentRunner.Execution;
+
 namespace CodingAgentRunner.Sessions;
 
 internal static class SessionLaunchOptions
 {
+    public static CliCleanContextLease? ResolveCleanContextLease(
+        CliCleanContextLease? retained, CliCleanContextLease? requested)
+    {
+        if (retained is not null && requested is not null && !ReferenceEquals(retained, requested))
+            throw new InvalidOperationException("The clean-context lease is fixed for the session.");
+        return retained ?? requested;
+    }
+
     public static CliTurnInput Snapshot(CliTurnInput input) => input with
     {
         Prompt = "",

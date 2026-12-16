@@ -8,6 +8,7 @@ internal sealed class OneShotCliSession : CliSessionBase
 {
     private readonly CliRunEngine _engine;
     private readonly CliSessionRequest _request;
+    private CliCleanContextLease? _suppliedContext;
     private CliCleanContextLease? _ownedContext;
     private (string Id, CliCleanContextLease? Context)? _resume;
     private bool _initialResumeAvailable = true;
@@ -21,12 +22,20 @@ internal sealed class OneShotCliSession : CliSessionBase
         StartIdleTimer();
     }
 
+    protected override CliTurnInput ResolveTurnOptions(CliTurnInput input) =>
+        base.ResolveTurnOptions(input) with
+        {
+            CleanContextLease = SessionLaunchOptions.ResolveCleanContextLease(
+                _suppliedContext ?? _request.CleanContextLease, input.CleanContextLease),
+        };
+
     protected override async Task<CliRunEvent.RunEnded> RunTurnAsync(
         string turnId, CliTurnInput input, Action<CliRunEvent> publish,
         Func<RunStopReason> stopReason, CancellationToken ct)
     {
         // Keep the clean home across turns so a resumed CLI can find the transcript.
-        var context = input.CleanContextLease;
+        var suppliedContext = input.CleanContextLease ?? _request.CleanContextLease;
+        var context = suppliedContext;
         if (context is null && CliContextModes.Normalize(input.ContextMode) == CliContextModes.Clean
             && _engine.SupportsCleanContext)
             context = _ownedContext ??= _engine.CliType == CliTypes.Codex
@@ -67,7 +76,10 @@ internal sealed class OneShotCliSession : CliSessionBase
         }, stopReason, ct).ConfigureAwait(false);
 
         if (processStarted)
+        {
             _initialResumeAvailable = false;
+            _suppliedContext = suppliedContext;
+        }
         if ((observedResumeId ?? resumeId) is { } nextResumeId && processStarted)
             _resume = (nextResumeId, context);
         return end;

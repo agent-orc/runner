@@ -127,25 +127,37 @@ public sealed class ClaudeCliSessionTests
         }
     }
 
-    [Fact]
-    public async Task DropsOnExitAndResumesWithTheProviderId()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DropsOnExitAndResumesWithTheProviderId(bool? leaseAtOpen)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var ct = timeout.Token;
         using var cli = new FakeClaude();
-        await using var session = await cli.OpenAsync(ct, "original-resume-id");
-        await using var events = session.Events.GetAsyncEnumerator(ct);
-        var fixture = new Fixture("resume-after-exit");
         var sourceHome = Directory.CreateDirectory(Path.Combine(cli.Root, ".claude")).FullName;
         File.WriteAllText(Path.Combine(sourceHome, "settings.json"), "{}");
+        File.WriteAllText(Path.Combine(sourceHome, ".credentials.json"), "{}");
+        using var lease = leaseAtOpen.HasValue ? cli.Runner.Claude.AcquireCleanContext(sourceHome) : null;
+        await using var session = await cli.Runner.OpenSessionAsync(cli.Request("original-resume-id") with
+        {
+            CleanContextLease = leaseAtOpen == true ? lease : null,
+        }, ct);
+        await using var events = session.Events.GetAsyncEnumerator(ct);
+        var fixture = new Fixture("resume-after-exit");
         var turn = await session.StartTurnAsync(new CliTurnInput(fixture.NextText)
         {
-            ContextMode = CliContextModes.Clean,
+            ContextMode = lease is null ? CliContextModes.Clean : CliContextModes.Shared,
+            CleanContextLease = leaseAtOpen == false ? lease : null,
         }, ct);
         using var process = await cli.Launches.Reader.ReadAsync(ct);
         AssertOption(process, "--resume", "original-resume-id");
         Assert.NotNull(process.ConfigHome);
-        Assert.Empty(Directory.GetFileSystemEntries(process.ConfigHome));
+        if (lease is null)
+            Assert.Empty(Directory.GetFileSystemEntries(process.ConfigHome));
+        else
+            Assert.Equal(lease.TempHome, process.ConfigHome);
         await fixture.ReplayAsync(process, ct);
         var providerId = (await NextAsync<CliRunEvent.SessionStarted>(events)).SessionId;
         var text = fixture.NextText;
@@ -162,6 +174,9 @@ public sealed class ClaudeCliSessionTests
         Assert.Equal(process.ConfigHome, replacement.ConfigHome);
         await fixture.ReplayAsync(replacement, ct);
         Assert.Equal(RunOutcome.Completed, (await resumed.Completion.WaitAsync(ct)).Outcome);
+        await session.DisposeAsync();
+        if (lease is not null)
+            Assert.False(lease.IsDisposed);
     }
 
     [Fact]

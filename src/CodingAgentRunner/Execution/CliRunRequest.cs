@@ -53,8 +53,8 @@ public sealed record CliRunRequest
 
     /// <summary>
     /// A CAR-prepared clean-context lease to use for this attempt. Obtain it from
-    /// <see cref="ICliDriver.AcquireCleanContext"/> and dispose it at the host's task
-    /// boundary. A supplied lease overrides the per-run <see cref="ContextMode"/>
+    /// <see cref="ICliDriver.AcquireCleanContext()"/> or <see cref="ICliDriver.AcquireCleanContext(string)"/>
+    /// and dispose it at the host's task boundary. A supplied lease overrides the per-run <see cref="ContextMode"/>
     /// preparation, remains available after every terminal event (including a failed
     /// start), and must belong to this CLI.
     /// </summary>

@@ -267,6 +267,54 @@ public sealed class CliSessionTests
         Assert.Empty(cli.Launches);
     }
 
+    [Theory]
+    [InlineData(CliTypes.Codex, "disposed")]
+    [InlineData(CliTypes.Claude, "belongs to 'codex'")]
+    public async Task OpeningSessionRejectsAnInvalidLease(string cliType, string expectedError)
+    {
+        using var cli = new ScriptedCli();
+        File.WriteAllText(Path.Combine(cli.Root, "auth.json"), "{}");
+        using var lease = cli.Runner.Codex.AcquireCleanContext(cli.Root);
+        if (cliType == CliTypes.Codex)
+            lease.Dispose();
+
+        var error = await Assert.ThrowsAsync<ArgumentException>(() => cli.Runner.OpenSessionAsync(new CliSessionRequest
+        {
+            CliType = cliType,
+            WorkingDirectory = cli.Root,
+            CleanContextLease = lease,
+        }));
+        Assert.Contains(expectedError, error.Message);
+        Assert.Empty(cli.Launches);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CodexPrintFallbackRetainsTheSuppliedLeaseAcrossExplicitTurns(bool leaseAtOpen)
+    {
+        using var cli = new ScriptedCli(new Step(), new Step());
+        File.WriteAllText(Path.Combine(cli.Root, "auth.json"), "{}");
+        using var lease = cli.Runner.Codex.AcquireCleanContext(cli.Root);
+        await using var session = await cli.Runner.OpenSessionAsync(new CliSessionRequest
+        {
+            CliType = CliTypes.Codex,
+            WorkingDirectory = cli.Root,
+            CleanContextLease = leaseAtOpen ? lease : null,
+        });
+
+        var first = await session.StartTurnAsync(new CliTurnInput("first")
+        {
+            CleanContextLease = leaseAtOpen ? null : lease,
+        });
+        Assert.Equal(RunOutcome.Completed, (await first.Completion.WaitAsync(TestTimeout)).Outcome);
+        var second = await session.StartTurnAsync(new CliTurnInput("second"));
+        Assert.Equal(RunOutcome.Completed, (await second.Completion.WaitAsync(TestTimeout)).Outcome);
+
+        Assert.Equal(new[] { lease.TempHome, lease.TempHome }, cli.Launches.Select(launch => launch.CleanHome));
+        Assert.Contains(ConversationId, cli.Launches.Last().Arguments);
+    }
+
     [Fact]
     public async Task PrintFallbackUsesTheDescriptorPromptTransportAndResumePolicy()
     {

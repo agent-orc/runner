@@ -377,6 +377,14 @@ The lease is prepared by the runner, including its linked credential files and c
 base config; the host must not reproduce that seeding. Pass it in each
 `CliRunRequest.CleanContextLease`, including a request with `ResumeSessionId`.
 
+The parameterless `AcquireCleanContext()` seeds from the user's default CLI home.
+Use `AcquireCleanContext(sourceHome)` to select the CLI config directory itself.
+Codex reads `auth.json` and optional `config.toml` from that directory. Claude reads
+`.credentials.json` and optional `settings.json`. A missing directory raises
+`DirectoryNotFoundException` and a missing credential file raises
+`FileNotFoundException`. Both errors include the path. For a multi-turn
+conversation, pass the lease in the [session options](interactive-sessions.md#opening-and-using-a-session).
+
 ```csharp
 using var context = runner.Codex.AcquireCleanContext();
 

@@ -131,6 +131,72 @@ public class CliDriverEngineTests
         Assert.Contains("permission denied", ended.Reason);
     }
 
+    [Theory]
+    [InlineData(CliTypes.Codex, ".codex", "auth.json", "config.toml")]
+    [InlineData(CliTypes.Claude, ".claude", ".credentials.json", "settings.json")]
+    public void AcquiredCleanContextLease_SeedsFromEachSelectedHome(
+        string cliType, string defaultDir, string credential, string config)
+    {
+        using var logs = new TempLogs();
+        var home = logs.GetRunLogDirectory("homes");
+        var defaultHome = MakeSource(defaultDir, "default");
+        var firstHome = MakeSource("first", "first");
+        var secondHome = MakeSource("second", "second");
+        var driver = new CliRunner(logPaths: logs, home: new TestHome(home)).Get(cliType);
+        using var defaultLease = driver.AcquireCleanContext();
+        using var first = driver.AcquireCleanContext(firstHome);
+        using var second = driver.AcquireCleanContext(secondHome);
+
+        CheckSeeds(defaultLease, defaultHome, "default");
+        CheckSeeds(first, firstHome, "first");
+        CheckSeeds(second, secondHome, "second");
+        Assert.Equal("second-updated", File.ReadAllText(Path.Combine(second.TempHome, credential)));
+        Assert.Equal("default-updated", File.ReadAllText(Path.Combine(defaultLease.TempHome, credential)));
+
+        string MakeSource(string name, string content)
+        {
+            var source = Directory.CreateDirectory(Path.Combine(home, name)).FullName;
+            File.WriteAllText(Path.Combine(source, credential), content);
+            File.WriteAllText(Path.Combine(source, config), content);
+            return source;
+        }
+
+        void CheckSeeds(CliCleanContextLease lease, string source, string content)
+        {
+            Assert.Equal(content, File.ReadAllText(Path.Combine(lease.TempHome, credential)));
+            File.WriteAllText(Path.Combine(source, credential), content + "-updated");
+            File.WriteAllText(Path.Combine(source, config), content + "-updated");
+            Assert.Equal(content + "-updated", File.ReadAllText(Path.Combine(lease.TempHome, credential)));
+            Assert.Equal(content, File.ReadAllText(Path.Combine(lease.TempHome, config)));
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AcquiredCleanContextLease_ReportsMissingExplicitSource(bool directoryExists)
+    {
+        using var logs = new TempLogs();
+        var home = logs.GetRunLogDirectory("homes");
+        var defaultHome = Directory.CreateDirectory(Path.Combine(home, ".codex")).FullName;
+        File.WriteAllText(Path.Combine(defaultHome, "auth.json"), "{}");
+        var source = Path.Combine(home, "missing");
+        var driver = new CliRunner(logPaths: logs, home: new TestHome(home)).Codex;
+
+        if (directoryExists)
+        {
+            Directory.CreateDirectory(source);
+            var error = Assert.Throws<FileNotFoundException>(() => driver.AcquireCleanContext(source));
+            Assert.Equal(Path.Combine(source, "auth.json"), error.FileName);
+            Assert.Contains(error.FileName!, error.Message);
+        }
+        else
+        {
+            var error = Assert.Throws<DirectoryNotFoundException>(() => driver.AcquireCleanContext(source));
+            Assert.Contains(source, error.Message);
+        }
+    }
+
     [Fact]
     public async Task AcquiredCleanContextLease_IsReusedAcrossAttempts_AndReleasedOnlyByHost()
     {

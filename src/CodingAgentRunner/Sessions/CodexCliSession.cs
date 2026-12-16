@@ -40,9 +40,14 @@ internal sealed class CodexCliSession : CliSessionBase
     protected override CliTurnInput ResolveTurnOptions(CliTurnInput input)
     {
         var options = SessionLaunchOptions.Snapshot(input);
+        var retained = _fixedOptions?.CleanContextLease ?? _request.CleanContextLease;
+        var lease = SessionLaunchOptions.ResolveCleanContextLease(retained, options.CleanContextLease);
         if (_fixedOptions is not { } fixedOptions)
             return options;
-        if (SessionLaunchOptions.Equal(options, DefaultOptions) || SessionLaunchOptions.Equal(options, fixedOptions))
+        var otherOptions = options with { CleanContextLease = null };
+        if (ReferenceEquals(lease, retained)
+            && (SessionLaunchOptions.Equal(otherOptions, DefaultOptions)
+                || SessionLaunchOptions.Equal(otherOptions, fixedOptions with { CleanContextLease = null })))
             return fixedOptions;
         throw new InvalidOperationException("Codex launch options are fixed for the session.");
     }
@@ -118,7 +123,7 @@ internal sealed class CodexCliSession : CliSessionBase
             ThinkingLevel = input.ThinkingLevel,
             PermissionMode = input.PermissionMode,
             ContextMode = input.ContextMode,
-            CleanContextLease = input.CleanContextLease,
+            CleanContextLease = input.CleanContextLease ?? _request.CleanContextLease,
             ExtraEnvironment = input.ExtraEnvironment,
             Tuning = input.Tuning,
             LaunchExtensions = input.LaunchExtensions,
@@ -135,7 +140,7 @@ internal sealed class CodexCliSession : CliSessionBase
         CodexAppServerTurn? turn = null;
         try
         {
-            var connection = await EnsureConnectionAsync(request, publish, ct).ConfigureAwait(false);
+            var connection = await EnsureConnectionAsync(request, input, publish, ct).ConfigureAwait(false);
             _fixedOptions ??= SessionLaunchOptions.Snapshot(input);
             ct.ThrowIfCancellationRequested();
             turn = new CodexAppServerTurn(turnId, _threadId!, publish, ct);
@@ -192,7 +197,7 @@ internal sealed class CodexCliSession : CliSessionBase
             new(outcome, reason, null, Stopwatch.GetElapsedTime(started).TotalSeconds) { RunId = turnId };
     }
 
-    private async Task<CodexAppServerConnection> EnsureConnectionAsync(CliRunRequest request,
+    private async Task<CodexAppServerConnection> EnsureConnectionAsync(CliRunRequest request, CliTurnInput input,
         Action<CliRunEvent> publish, CancellationToken ct)
     {
         if (_connection is { IsClosed: false } existing)
@@ -204,6 +209,8 @@ internal sealed class CodexCliSession : CliSessionBase
         await CloseConnectionAsync().ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         var child = _engine.SpawnCodexAppServer(request);
+        if (input.CleanContextLease is not null)
+            _fixedOptions ??= SessionLaunchOptions.Snapshot(input);
         var connection = new CodexAppServerConnection(_engine, child, (method, parameters) => _turn?.Read(method, parameters));
         _connection = connection;
         if (ReferenceEquals(child.Stdin, Stream.Null))

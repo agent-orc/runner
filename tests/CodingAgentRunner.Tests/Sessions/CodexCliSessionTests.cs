@@ -207,18 +207,26 @@ public sealed class CodexCliSessionTests
         Assert.False(cli.Launches.Reader.TryRead(out _));
     }
 
-    [Fact]
-    public async Task CrashDropsAnUnconfirmedSteerAndTheNextExplicitTurnResumesTheSameThread()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CrashDropsAnUnconfirmedSteerAndTheNextExplicitTurnResumesTheSameThread(bool leaseAtOpen)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var ct = deadline.Token;
         using var cli = new SessionTestProcess();
-        await using var session = await cli.OpenAsync(ct);
+        File.WriteAllText(Path.Combine(cli.Root, "auth.json"), "{}");
+        using var lease = new CliRunner().Codex.AcquireCleanContext(cli.Root);
+        await using var session = await cli.OpenAsync(ct, lease: leaseAtOpen ? lease : null);
         await using var events = new SessionEvents(session, ct);
         var transcript = new Transcript("resume-after-exit.synthetic", cli.Root);
         var restart = transcript.Index("in", "initialize", start: 1);
-        var first = await session.StartTurnAsync(new CliTurnInput("first"), ct);
+        var first = await session.StartTurnAsync(new CliTurnInput("first")
+        {
+            CleanContextLease = leaseAtOpen ? null : lease,
+        }, ct);
         using var child = await cli.Launches.Reader.ReadAsync(ct);
+        Assert.Equal(lease.TempHome, child.CodexHome);
         await transcript.PlayAsync(child, 0, restart, ct);
         var thread = await events.ThroughAsync<CliRunEvent.SessionStarted>();
         await events.ThroughAsync<CliRunEvent.TurnStarted>();
@@ -229,12 +237,21 @@ public sealed class CodexCliSessionTests
         Assert.Equal("save this text", (await events.ThroughAsync<CliRunEvent.FollowUpDropped>()).Text);
         Assert.Equal(RunOutcome.Failed, (await first.Completion.WaitAsync(ct)).Outcome);
 
+        var otherHome = Directory.CreateDirectory(Path.Combine(cli.Root, "other")).FullName;
+        File.WriteAllText(Path.Combine(otherHome, "auth.json"), "{}");
+        using var otherLease = new CliRunner().Codex.AcquireCleanContext(otherHome);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            session.StartTurnAsync(new CliTurnInput("wrong home") { CleanContextLease = otherLease }, ct));
+
         var next = await session.StartTurnAsync(new CliTurnInput("next"), ct);
         using var replacement = await cli.Launches.Reader.ReadAsync(ct);
+        Assert.Equal(lease.TempHome, replacement.CodexHome);
         await transcript.PlayAsync(replacement, restart, transcript.Count, ct);
         Assert.Equal(RunOutcome.Completed, (await next.Completion.WaitAsync(ct)).Outcome);
         Assert.Equal(thread.SessionId, (await events.ThroughAsync<CliRunEvent.SessionStarted>()).SessionId);
         Assert.Equal(2, events.Seen.OfType<CliRunEvent.RunStarted>().Select(e => e.ProcessId).Distinct().Count());
+        await session.DisposeAsync();
+        Assert.False(lease.IsDisposed);
     }
 
     [Fact]
@@ -348,20 +365,24 @@ public sealed class CodexCliSessionTests
         Assert.Equal(RunOutcome.Completed, (await next.Completion.WaitAsync(ct)).Outcome);
     }
 
-    [Fact]
-    public async Task WrongResumeThreadFailsBeforeDeliveryAndRetainsTheRequestedThreadForRetry()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WrongResumeThreadFailsBeforeDeliveryAndRetainsTheRequestedThreadForRetry(bool useLease)
     {
         const string requested = "00000000-0000-4000-8000-000000000032";
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var ct = deadline.Token;
         using var cli = new SessionTestProcess();
+        File.WriteAllText(Path.Combine(cli.Root, "auth.json"), "{}");
+        using var lease = useLease ? new CliRunner().Codex.AcquireCleanContext(cli.Root) : null;
         await using var session = await cli.OpenAsync(ct, resume: requested);
         await using var events = new SessionEvents(session, ct);
         var transcript = new Transcript("resume-after-exit.synthetic", cli.Root);
         var restart = transcript.Index("in", "initialize", start: 1);
         var resume = transcript.Index("in", "thread/resume");
         transcript.SetResumedThreadId("00000000-0000-4000-8000-000000000033");
-        var first = await session.StartTurnAsync(new CliTurnInput("next"), ct);
+        var first = await session.StartTurnAsync(new CliTurnInput("next") { CleanContextLease = lease }, ct);
         using var child = await cli.Launches.Reader.ReadAsync(ct);
         await transcript.PlayAsync(child, restart, resume + 2, ct);
 
@@ -375,6 +396,8 @@ public sealed class CodexCliSessionTests
         transcript.SetResumedThreadId(requested);
         var retry = await session.StartTurnAsync(new CliTurnInput("next"), ct);
         using var replacement = await cli.Launches.Reader.ReadAsync(ct);
+        if (lease is not null)
+            Assert.Equal(lease.TempHome, replacement.CodexHome);
         await transcript.PlayAsync(replacement, restart, transcript.Count, ct);
         Assert.Equal(RunOutcome.Completed, (await retry.Completion.WaitAsync(ct)).Outcome);
         Assert.Equal(requested, (await events.ThroughAsync<CliRunEvent.SessionStarted>()).SessionId);
