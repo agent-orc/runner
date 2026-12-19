@@ -20,7 +20,7 @@ public sealed class ClaudeCliSessionLiveTests
         Assert.True(session.Capabilities.Steer);
         await using var events = session.Events.GetAsyncEnumerator(ct);
 
-        var turn = await StartSlowToolAsync(session, events, ct);
+        var (turn, _) = await StartSlowToolAsync(session, events, ct);
         var receipt = await session.SendFollowUpAsync(new CliFollowUp(
             "live-steer", "Include the word CARSTEER in your answer.", FollowUpMode.Steer), ct);
         Assert.Equal(FollowUpDelivery.Steered, receipt.DeliveredAs);
@@ -48,7 +48,7 @@ public sealed class ClaudeCliSessionLiveTests
         await using var session = await workspace.OpenAsync(ct);
         await using var events = session.Events.GetAsyncEnumerator(ct);
 
-        var first = await StartSlowToolAsync(session, events, ct, seconds: 15);
+        var (first, firstStart) = await StartSlowToolAsync(session, events, ct, seconds: 15);
         await session.InterruptAsync(new CliInterruptOptions(), ct);
         var end = await first.Completion.WaitAsync(ct);
         Assert.Equal(RunOutcome.Stopped, end.Outcome);
@@ -56,7 +56,7 @@ public sealed class ClaudeCliSessionLiveTests
 
         var next = await session.StartTurnAsync(new CliTurnInput("Reply with READY and use no tools."), ct);
         Assert.Equal(RunOutcome.Completed, (await next.Completion.WaitAsync(ct)).Outcome);
-        var starts = new List<CliRunEvent.RunStarted>();
+        var starts = new List<CliRunEvent.RunStarted> { firstStart };
         while (await events.MoveNextAsync())
         {
             if (events.Current is CliRunEvent.RunStarted started)
@@ -67,10 +67,11 @@ public sealed class ClaudeCliSessionLiveTests
         Assert.Collection(starts,
             started => Assert.Equal(first.TurnId, started.RunId),
             started => Assert.Equal(next.TurnId, started.RunId));
+        Assert.True(starts[0].ProcessId > 0);
         Assert.Equal(starts[0].ProcessId, starts[1].ProcessId);
     }
 
-    private static async Task<CliTurnHandle> StartSlowToolAsync(ICliSession session, IAsyncEnumerator<CliRunEvent> events,
+    private static async Task<(CliTurnHandle Turn, CliRunEvent.RunStarted Start)> StartSlowToolAsync(ICliSession session, IAsyncEnumerator<CliRunEvent> events,
         CancellationToken ct, int seconds = 8)
     {
         var turn = await session.StartTurnAsync(new CliTurnInput(
@@ -78,10 +79,17 @@ public sealed class ClaudeCliSessionLiveTests
         {
             PermissionMode = CliPermissionModes.Yolo,
         }, ct);
+        var starts = new List<CliRunEvent.RunStarted>();
         while (await events.MoveNextAsync())
         {
+            if (events.Current is CliRunEvent.RunStarted started)
+                starts.Add(started);
             if (events.Current is CliRunEvent.ToolStarted { ToolName: "Bash" })
-                return turn;
+            {
+                var start = Assert.Single(starts);
+                Assert.Equal(turn.TurnId, start.RunId);
+                return (turn, start);
+            }
             Assert.False(events.Current is CliRunEvent.RunEnded, "Claude finished before starting the Bash tool.");
         }
         throw new InvalidOperationException("The session closed before starting the Bash tool.");

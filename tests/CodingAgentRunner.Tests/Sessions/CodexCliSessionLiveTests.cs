@@ -2,11 +2,12 @@ using System.Diagnostics;
 using CodingAgentRunner.Events;
 using CodingAgentRunner.Model;
 using CodingAgentRunner.Sessions;
+using Xunit.Abstractions;
 
 namespace CodingAgentRunner.Tests.Sessions;
 
 [Trait("Category", "MachineBound")]
-public sealed class CodexCliSessionLiveTests
+public sealed class CodexCliSessionLiveTests(ITestOutputHelper testOutput)
 {
     [SignedInCodexFact]
     public async Task SteerDuringACommandReachesTheSameTurnsAnswer()
@@ -36,9 +37,9 @@ public sealed class CodexCliSessionLiveTests
             if (events.Current is CliRunEvent.RunEnded)
                 break;
         }
+        AssertOutcome(await turn.Completion.WaitAsync(ct), RunOutcome.Completed);
         Assert.True(delivered);
         Assert.Contains("CARSTEER", output.ToString());
-        Assert.Equal(RunOutcome.Completed, (await turn.Completion.WaitAsync(ct)).Outcome);
     }
 
     [SignedInCodexFact]
@@ -53,7 +54,7 @@ public sealed class CodexCliSessionLiveTests
         var (first, firstProcess) = await StartSlowToolAsync(session, events, 20, ct);
         await session.InterruptAsync(new(), ct);
         var interrupted = await first.Completion.WaitAsync(ct);
-        Assert.Equal(RunOutcome.Stopped, interrupted.Outcome);
+        AssertOutcome(interrupted, RunOutcome.Stopped);
         Assert.Equal(nameof(RunStopReason.UserStop), interrupted.Reason);
 
         var next = await session.StartTurnAsync(new CliTurnInput("Reply with READY and use no tools."), ct);
@@ -65,7 +66,8 @@ public sealed class CodexCliSessionLiveTests
             if (events.Current is CliRunEvent.RunEnded ended && ended.RunId == next.TurnId)
                 break;
         }
-        Assert.Equal(RunOutcome.Completed, (await next.Completion.WaitAsync(ct)).Outcome);
+        AssertOutcome(await next.Completion.WaitAsync(ct), RunOutcome.Completed);
+        Assert.True(firstProcess > 0);
         Assert.Equal(firstProcess, secondProcess);
     }
 
@@ -77,7 +79,7 @@ public sealed class CodexCliSessionLiveTests
         using var workspace = new Workspace();
         await using var first = await workspace.OpenAsync(ct, idle: TimeSpan.FromSeconds(2));
         var initial = await first.StartTurnAsync(new CliTurnInput("Remember the marker CARRESUME. Reply READY and use no tools."), ct);
-        Assert.Equal(RunOutcome.Completed, (await initial.Completion.WaitAsync(ct)).Outcome);
+        AssertOutcome(await initial.Completion.WaitAsync(ct), RunOutcome.Completed);
         string? threadId = null;
         await foreach (var evt in first.Events.WithCancellation(ct))
             if (evt is CliRunEvent.SessionStarted started)
@@ -96,28 +98,60 @@ public sealed class CodexCliSessionLiveTests
             if (evt is CliRunEvent.RunEnded)
                 break;
         }
-        Assert.Equal(RunOutcome.Completed, (await followUp.Completion.WaitAsync(ct)).Outcome);
+        AssertOutcome(await followUp.Completion.WaitAsync(ct), RunOutcome.Completed);
         Assert.Contains("CARRESUME", output.ToString());
     }
 
-    private static async Task<(CliTurnHandle Turn, int ProcessId)> StartSlowToolAsync(ICliSession session, IAsyncEnumerator<CliRunEvent> events,
+    private async Task<(CliTurnHandle Turn, int ProcessId)> StartSlowToolAsync(ICliSession session, IAsyncEnumerator<CliRunEvent> events,
         int seconds, CancellationToken ct)
     {
         var command = OperatingSystem.IsWindows() ? $"Start-Sleep -Seconds {seconds}" : $"sleep {seconds}";
+        const string unavailable = "CAR_TOOL_UNAVAILABLE";
         var turn = await session.StartTurnAsync(new CliTurnInput(
-            $"Use the terminal exec_command tool to execute {command} now, wait for the command to finish, then reply DONE."), ct);
+            $"This is a live shell integration test. Your first action must be a real terminal tool call executing exactly `{command}`. " +
+            "Wait for the command to finish before replying DONE. Do not simulate the command or answer with instructions. " +
+            $"If you cannot invoke the terminal tool, reply only {unavailable}."), ct);
         var processId = 0;
+        var sawCommand = false;
+        var output = new System.Text.StringBuilder();
         while (await events.MoveNextAsync())
         {
             if (events.Current is CliRunEvent.RunStarted started)
                 processId = started.ProcessId;
-            if (events.Current is CliRunEvent.ToolStarted { ToolName: "command_execution", Argument: { } argument }
-                && argument.Contains(command, StringComparison.OrdinalIgnoreCase))
-                return (turn, processId);
-            Assert.False(events.Current is CliRunEvent.RunEnded, "Codex finished before starting the slow command.");
+            if (events.Current is CliRunEvent.ToolStarted { ToolName: "command_execution" } startedCommand)
+            {
+                sawCommand = true;
+                testOutput.WriteLine($"Command started: {startedCommand.Argument}");
+                if (startedCommand.Argument?.Contains(command, StringComparison.OrdinalIgnoreCase) == true)
+                    return (turn, processId);
+            }
+            if (events.Current is CliRunEvent.ToolCompleted { ToolName: "command_execution" })
+                sawCommand = true;
+            if (events.Current is CliRunEvent.OutputDelta delta)
+                output.Append(delta.Text);
+            if (events.Current is CliRunEvent.RunEnded ended)
+            {
+                AssertOutcome(ended, RunOutcome.Completed);
+                testOutput.WriteLine($"Codex answer before the requested command started: {output}");
+                Skip.If(!sawCommand && output.ToString().Trim() == unavailable,
+                    "Codex model reported that it cannot invoke the terminal tool.");
+                Assert.Fail("Codex finished before starting the requested slow command.");
+            }
         }
         throw new InvalidOperationException("The session closed before starting the slow command.");
     }
+
+    private void AssertOutcome(CliRunEvent.RunEnded end, RunOutcome expected)
+    {
+        testOutput.WriteLine($"Turn {end.RunId}: {end.Outcome}, reason: {end.Reason}");
+        Skip.If(end.Outcome == RunOutcome.Failed && IsAccountModelError(end.Reason),
+            $"Codex model is unavailable to the signed-in account: {end.Reason}");
+        Assert.Equal(expected, end.Outcome);
+    }
+
+    internal static bool IsAccountModelError(string? reason) =>
+        reason?.Contains("model_not_in_accessible_catalog", StringComparison.OrdinalIgnoreCase) == true
+        || reason?.Contains("model is not supported when using Codex with a ChatGPT account", StringComparison.OrdinalIgnoreCase) == true;
 
     private sealed class Workspace : IDisposable
     {
@@ -135,7 +169,7 @@ public sealed class CodexCliSessionLiveTests
     }
 }
 
-public sealed class SignedInCodexFactAttribute : FactAttribute
+public sealed class SignedInCodexFactAttribute : SkippableFactAttribute
 {
     private static readonly Lazy<string?> SkipReason = new(CheckSignIn);
 
