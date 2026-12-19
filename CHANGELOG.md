@@ -6,6 +6,8 @@ All notable changes to CodingAgentRunner are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-19
+
 ### Added
 
 - `CliRunner.OpenSessionAsync` opens a session with ordered follow-ups, automatic
