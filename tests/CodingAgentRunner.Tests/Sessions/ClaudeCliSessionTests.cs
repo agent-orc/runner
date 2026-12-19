@@ -89,11 +89,17 @@ public sealed class ClaudeCliSessionTests
         }
         else if (mode is not null)
         {
-            var delivered = await NextAsync<CliRunEvent.FollowUpDelivered>(events);
+            var delivered = mode == FollowUpMode.Steer
+                ? Assert.IsType<CliRunEvent.FollowUpDelivered>(await NextAsync<CliRunEvent>(events,
+                    evt => evt is CliRunEvent.FollowUpDelivered or CliRunEvent.TurnCompleted))
+                : await NextAsync<CliRunEvent.FollowUpDelivered>(events);
             Assert.Equal("host-message-1", delivered.Id);
             Assert.Equal(delivered.TurnId, delivered.RunId);
             if (mode == FollowUpMode.Steer)
+            {
                 Assert.Equal(first.TurnId, delivered.TurnId);
+                Assert.Equal(first.TurnId, (await NextAsync<CliRunEvent.TurnCompleted>(events)).RunId);
+            }
             else
             {
                 Assert.NotEqual(first.TurnId, delivered.TurnId);

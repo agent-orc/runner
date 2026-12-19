@@ -66,10 +66,13 @@ public sealed class CodexCliSessionTests
         Assert.Equal(RunOutcome.Completed, (await turn.Completion.WaitAsync(ct)).Outcome);
         await events.ThroughAsync<CliRunEvent.RunEnded>();
 
-        Assert.Equal(turn.TurnId, Assert.Single(events.Seen.OfType<CliRunEvent.FollowUpDelivered>()).TurnId);
+        var delivered = Assert.Single(events.Seen.OfType<CliRunEvent.FollowUpDelivered>());
+        Assert.Equal(turn.TurnId, delivered.TurnId);
         Assert.Contains("CARSTEER", string.Concat(events.Seen.OfType<CliRunEvent.OutputDelta>().Select(delta => delta.Text)));
         Assert.Single(events.Seen.OfType<CliRunEvent.TurnStarted>());
-        Assert.NotNull(Assert.Single(events.Seen.OfType<CliRunEvent.TurnCompleted>()).UsageSummary);
+        var completed = Assert.Single(events.Seen.OfType<CliRunEvent.TurnCompleted>());
+        Assert.NotNull(completed.UsageSummary);
+        Assert.True(events.Seen.IndexOf(delivered) < events.Seen.IndexOf(completed));
         Assert.False(cli.Launches.Reader.TryRead(out _));
     }
 
@@ -128,12 +131,18 @@ public sealed class CodexCliSessionTests
         var racing = session.SendFollowUpAsync(new("racing", "racing", FollowUpMode.Steer), ct);
         await session.SendFollowUpAsync(new("queued", "queued", FollowUpMode.Queue), ct);
         await transcript.PlayAsync(child, steerIndex, steerIndex + 2, ct);
-        await events.ThroughAsync<CliRunEvent.TurnCompleted>();
+        // Wait until the server completion notification has been read, while
+        // the steer reply is still outstanding. TurnCompleted now waits for it.
+        await child.WriteAsync("""{"id":"barrier","method":"test/barrier","params":{}}""", ct);
+        var barrier = JsonNode.Parse((await child.ReadAsync(ct))!)!;
+        Assert.Equal("barrier", barrier["id"]!.GetValue<string>());
+        Assert.Equal(-32601, barrier["error"]!["code"]!.GetValue<int>());
         var late = await session.SendFollowUpAsync(new("late", "late", FollowUpMode.Steer), ct);
         Assert.Equal(new FollowUpReceipt("late", FollowUpDelivery.Queued, "no-active-turn"), late);
         await transcript.PlayAsync(child, steerIndex + 2, transcript.Count, ct);
 
         Assert.Equal(new FollowUpReceipt("racing", FollowUpDelivery.Queued, "no-active-turn"), await racing.WaitAsync(ct));
+        await events.ThroughAsync<CliRunEvent.TurnCompleted>();
         await events.ThroughAsync<CliRunEvent.RunEnded>();
         var next = await events.ThroughAsync<CliRunEvent.RunEnded>();
         Assert.Equal(new[] { "racing", "queued", "late" }, events.Seen.OfType<CliRunEvent.FollowUpDelivered>().Select(e => e.Id));

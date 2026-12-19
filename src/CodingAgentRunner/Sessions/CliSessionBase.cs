@@ -244,6 +244,8 @@ internal abstract class CliSessionBase : ICliSession
         lock (_gate)
         {
             stop = turn.StopTask;
+            if (turn.PendingCompletion is { } completed)
+                _events.Writer.TryWrite(completed);
             // Keep the terminal and queue transition together so a new caller cannot
             // claim an idle turn ahead of an already accepted message.
             _events.Writer.TryWrite(end);
@@ -280,7 +282,16 @@ internal abstract class CliSessionBase : ICliSession
             if (_active != turn)
                 return;
 
-            _events.Writer.TryWrite(evt);
+            // A provider can report completion while ResolveSteerAsync is still
+            // processing its reply. Publish completion after those steers settle,
+            // using the same barrier that already protects RunEnded and queue draining.
+            if (evt is CliRunEvent.TurnCompleted completed && !turn.Steers.IsCompleted)
+            {
+                turn.Finishing = true;
+                turn.PendingCompletion = completed;
+            }
+            else
+                _events.Writer.TryWrite(evt);
             if (evt is CliRunEvent.RunStarted)
                 turn.ProcessStarted = true;
             if (evt is CliRunEvent.TurnStarted or CliRunEvent.OutputDelta or CliRunEvent.ToolStarted
@@ -399,6 +410,7 @@ internal abstract class CliSessionBase : ICliSession
         public IReadOnlyList<CliFollowUp> UnconfirmedBatch { get; set; } = batch;
         public bool Finishing { get; set; }
         public Task Steers { get; set; } = Task.CompletedTask;
+        public CliRunEvent.TurnCompleted? PendingCompletion { get; set; }
 
         public void Stop(RunStopReason reason)
         {

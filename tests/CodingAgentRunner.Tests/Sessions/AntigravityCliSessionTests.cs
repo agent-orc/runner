@@ -167,9 +167,11 @@ public sealed class AntigravityCliSessionTests
 
         Assert.Equal(RunOutcome.Completed, (await turn.Completion.WaitAsync(ct)).Outcome);
         await events.ThroughAsync<CliRunEvent.RunEnded>();
-        Assert.Equal(turn.TurnId, Assert.Single(events.Seen.OfType<CliRunEvent.FollowUpDelivered>()).TurnId);
+        var delivered = Assert.Single(events.Seen.OfType<CliRunEvent.FollowUpDelivered>());
+        Assert.Equal(turn.TurnId, delivered.TurnId);
         Assert.Single(events.Seen.OfType<CliRunEvent.TurnStarted>());
-        Assert.Single(events.Seen.OfType<CliRunEvent.TurnCompleted>());
+        var completed = Assert.Single(events.Seen.OfType<CliRunEvent.TurnCompleted>());
+        Assert.True(events.Seen.IndexOf(delivered) < events.Seen.IndexOf(completed));
         Assert.Equal("CARSTEER", string.Concat(events.Seen.OfType<CliRunEvent.OutputDelta>().Select(delta => delta.Text)));
         Assert.Equal("active", Assert.Single(Assert.Single(events.Seen.OfType<CliRunEvent.PlanUpdated>()).Items).Status);
         var tool = Assert.Single(events.Seen.OfType<CliRunEvent.ToolCompleted>());

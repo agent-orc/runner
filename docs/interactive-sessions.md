@@ -127,6 +127,11 @@ New events on the existing `CliRunEvent` stream:
   Codex steer response, agy prompt response) or it started a turn.
 - `FollowUpDropped(id, text, reason)`: the session ended before delivery.
 
+For native steers, `FollowUpDelivered` precedes `TurnCompleted` for the turn
+that consumed the message. Codex and Antigravity wait for outstanding steer
+receipts before publishing turn completion. Claude reports consumed UUIDs
+from the result before publishing its completion event.
+
 ### Opening and using a session
 
 `CliRunner.OpenSessionAsync(CliSessionRequest, ct)` opens an idle session. The

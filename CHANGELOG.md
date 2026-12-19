@@ -6,6 +6,11 @@ All notable changes to CodingAgentRunner are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Session steer delivery events precede `TurnCompleted` for the turn that
+  consumed the message in Antigravity, Codex, and Claude Code sessions.
+
 ## [0.9.0] - 2026-12-19
 
 ### Added

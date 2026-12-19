@@ -397,13 +397,17 @@ internal sealed class ClaudeCliSession : ICliSession
 
         // Use the ordinary Claude event adapter for turn output.
         string? failure = null;
+        CliRunEvent.TurnCompleted? completed = null;
         try
         {
             foreach (var evt in ClaudeEventAdapter.Map(frame, line, turn.Id))
             {
                 if (evt is CliRunEvent.TurnFailed failed)
                     failure = failed.Reason;
-                Publish(evt);
+                if (evt is CliRunEvent.TurnCompleted completion)
+                    completed = completion;
+                else
+                    Publish(evt);
             }
         }
         catch (InvalidOperationException) { /* A malformed frame cannot stop the pipe reader. */ }
@@ -427,6 +431,10 @@ internal sealed class ClaudeCliSession : ICliSession
             // queueing only this turn's one input has been written.
             Deliver(child, turn, received);
         }
+
+        // The result confirms delivery of its consumed UUIDs and the end of the turn.
+        if (completed is not null)
+            Publish(completed);
 
         var result = new TurnResult(failure, Count(frame, "queued_turn_count"), uuids);
         if (child.Interrupt is { } interrupt)
