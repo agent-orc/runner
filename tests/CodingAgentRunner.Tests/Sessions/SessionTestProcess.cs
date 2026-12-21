@@ -105,20 +105,18 @@ internal sealed class SessionTestProcess(IAttachmentResolver? attachments = null
             if (_disposed)
                 return;
             _disposed = true;
-            try { DisposePipe(_reader); }
-            finally
+            _reader.Dispose();
+            try
             {
-                try { DisposePipe(_writer); }
-                finally { DisposePipe(remote); }
+                _writer.Dispose();
             }
-        }
-
-        private static void DisposePipe(IDisposable pipe)
-        {
-            try { pipe.Dispose(); }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException)
             {
                 // Windows can reject the final flush after the session closes its pipe.
+            }
+            finally
+            {
+                remote.Dispose();
             }
         }
     }
