@@ -1,5 +1,5 @@
-using System.Diagnostics;
 using CodingAgentRunner.Events;
+using CodingAgentRunner.Execution;
 using CodingAgentRunner.Model;
 using CodingAgentRunner.Sessions;
 
@@ -8,6 +8,8 @@ namespace CodingAgentRunner.Tests.Sessions;
 [Trait("Category", "MachineBound")]
 public sealed class AntigravityCliSessionLiveTests
 {
+    public AntigravityCliSessionLiveTests() => SignedInAgyFactAttribute.AssertReady();
+
     [SignedInAgyFact]
     public async Task SteerDuringAToolYieldsDeliveryAndOneTurnEnd()
     {
@@ -119,42 +121,11 @@ public sealed class AntigravityCliSessionLiveTests
 
 public sealed class SignedInAgyFactAttribute : FactAttribute
 {
-    private static readonly Lazy<string?> SkipReason = new(CheckSignIn);
+    private static readonly Lazy<LiveTestPrerequisite> Prerequisite = new(() =>
+        LiveTestPrerequisite.Check("Antigravity", BuiltInDescriptors.DefaultAntigravityPath(), ["login", "--status"],
+            "agy 1.5.31 or newer is required.", AntigravityCliSession.SupportsSteer));
 
-    public SignedInAgyFactAttribute() => Skip = SkipReason.Value;
+    public SignedInAgyFactAttribute() => Skip = Prerequisite.Value.SkipReason;
 
-    private static string? CheckSignIn()
-    {
-        var probe = new CliRunner().Antigravity.TestCliPath();
-        if (!probe.Available || probe.Version is null || !AntigravityCliSession.SupportsSteer(CliModelDiscoveryProcess.ParseVersion(probe.Version)))
-            return "agy 1.5.31 or newer is required.";
-
-        try
-        {
-            using var process = Process.Start(new ProcessStartInfo
-            {
-                FileName = probe.Path,
-                ArgumentList = { "login", "--status" },
-                UseShellExecute = false,
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true,
-            })!;
-            process.StandardInput.Close();
-            var stdout = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null);
-            var stderr = process.StandardError.BaseStream.CopyToAsync(Stream.Null);
-            if (!process.WaitForExit(8000))
-            {
-                process.Kill(entireProcessTree: true);
-                return "agy login status timed out.";
-            }
-            Task.WhenAll(stdout, stderr).WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
-            return process.ExitCode == 0 ? null : "Sign in using the Antigravity CLI to run this test.";
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or TimeoutException)
-        {
-            return "agy login status is unavailable.";
-        }
-    }
+    internal static void AssertReady() => Prerequisite.Value.AssertReady();
 }

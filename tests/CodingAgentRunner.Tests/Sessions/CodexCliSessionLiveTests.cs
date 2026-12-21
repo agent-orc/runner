@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using CodingAgentRunner.Events;
 using CodingAgentRunner.Model;
 using CodingAgentRunner.Sessions;
@@ -7,8 +6,16 @@ using Xunit.Abstractions;
 namespace CodingAgentRunner.Tests.Sessions;
 
 [Trait("Category", "MachineBound")]
-public sealed class CodexCliSessionLiveTests(ITestOutputHelper testOutput)
+public sealed class CodexCliSessionLiveTests
 {
+    private readonly ITestOutputHelper testOutput;
+
+    public CodexCliSessionLiveTests(ITestOutputHelper testOutput)
+    {
+        SignedInCodexFactAttribute.AssertReady();
+        this.testOutput = testOutput;
+    }
+
     [SignedInCodexFact]
     public async Task SteerDuringACommandReachesTheSameTurnsAnswer()
     {
@@ -112,7 +119,6 @@ public sealed class CodexCliSessionLiveTests(ITestOutputHelper testOutput)
             "Wait for the command to finish before replying DONE. Do not simulate the command or answer with instructions. " +
             $"If you cannot invoke the terminal tool, reply only {unavailable}."), ct);
         var processId = 0;
-        var sawCommand = false;
         var output = new System.Text.StringBuilder();
         while (await events.MoveNextAsync())
         {
@@ -120,21 +126,16 @@ public sealed class CodexCliSessionLiveTests(ITestOutputHelper testOutput)
                 processId = started.ProcessId;
             if (events.Current is CliRunEvent.ToolStarted { ToolName: "command_execution" } startedCommand)
             {
-                sawCommand = true;
                 testOutput.WriteLine($"Command started: {startedCommand.Argument}");
                 if (startedCommand.Argument?.Contains(command, StringComparison.OrdinalIgnoreCase) == true)
                     return (turn, processId);
             }
-            if (events.Current is CliRunEvent.ToolCompleted { ToolName: "command_execution" })
-                sawCommand = true;
             if (events.Current is CliRunEvent.OutputDelta delta)
                 output.Append(delta.Text);
             if (events.Current is CliRunEvent.RunEnded ended)
             {
                 AssertOutcome(ended, RunOutcome.Completed);
                 testOutput.WriteLine($"Codex answer before the requested command started: {output}");
-                Skip.If(!sawCommand && output.ToString().Trim() == unavailable,
-                    "Codex model reported that it cannot invoke the terminal tool.");
                 Assert.Fail("Codex finished before starting the requested slow command.");
             }
         }
@@ -171,40 +172,11 @@ public sealed class CodexCliSessionLiveTests(ITestOutputHelper testOutput)
 
 public sealed class SignedInCodexFactAttribute : SkippableFactAttribute
 {
-    private static readonly Lazy<string?> SkipReason = new(CheckSignIn);
+    private static readonly Lazy<LiveTestPrerequisite> Prerequisite = new(() =>
+        LiveTestPrerequisite.Check("Codex", "codex", ["login", "status"],
+            "Codex CLI 0.99.0 or newer is required.", CodexCliSession.SupportsAppServer));
 
-    public SignedInCodexFactAttribute() => Skip = SkipReason.Value;
+    public SignedInCodexFactAttribute() => Skip = Prerequisite.Value.SkipReason;
 
-    private static string? CheckSignIn()
-    {
-        var probe = new CliRunner().Codex.TestCliPath();
-        if (!probe.Available || probe.Version is null || !CodexCliSession.SupportsAppServer(CliModelDiscoveryProcess.ParseVersion(probe.Version)))
-            return "Codex CLI 0.99.0 or newer is required.";
-
-        try
-        {
-            using var process = Process.Start(new ProcessStartInfo
-            {
-                FileName = probe.Path,
-                ArgumentList = { "login", "status" },
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true,
-            })!;
-            var stdout = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null);
-            var stderr = process.StandardError.BaseStream.CopyToAsync(Stream.Null);
-            if (!process.WaitForExit(8000))
-            {
-                process.Kill(entireProcessTree: true);
-                return "Codex login status timed out.";
-            }
-            Task.WhenAll(stdout, stderr).GetAwaiter().GetResult();
-            return process.ExitCode == 0 ? null : "Sign in using the Codex CLI to run this test.";
-        }
-        catch (System.ComponentModel.Win32Exception)
-        {
-            return "Codex login status is unavailable.";
-        }
-    }
+    internal static void AssertReady() => Prerequisite.Value.AssertReady();
 }

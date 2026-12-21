@@ -109,11 +109,17 @@ public class AgyRunTests
 
         public ICliDriver Driver(string script)
         {
-            var executable = Path.Combine(_root, "agy");
-            File.WriteAllText(executable, "#!/bin/bash\n" + script + "\n");
-            if (!OperatingSystem.IsWindows())
-                File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            return new CliRunner(new CliOptions { AgyPath = executable, AllowAgentGitMutation = true }, logPaths: this).Agy;
+            var scriptPath = Path.Combine(_root, "agy");
+            File.WriteAllText(scriptPath, script + "\n");
+            // Read the generated script through bash. Executing a newly written file
+            // can fail with ETXTBSY when another test forks during the write.
+            var spawner = CliProcessSpawner.Decorate(startInfo =>
+            {
+                Assert.Equal(scriptPath, startInfo.FileName);
+                startInfo.FileName = "/bin/bash";
+                startInfo.ArgumentList.Insert(0, scriptPath);
+            });
+            return new CliRunner(new CliOptions { AgyPath = scriptPath, Spawner = spawner, AllowAgentGitMutation = true }, logPaths: this).Agy;
         }
 
         public string GetRunLogDirectory(string runId) => Path.Combine(_root, runId);

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using CodingAgentRunner.Abstractions;
 using CodingAgentRunner.Delegation;
 using CodingAgentRunner.Events;
@@ -10,6 +9,8 @@ namespace CodingAgentRunner.Tests.Sessions;
 [Trait("Category", "MachineBound")]
 public sealed class ClaudeCliSessionLiveTests
 {
+    public ClaudeCliSessionLiveTests() => SignedInClaudeFactAttribute.AssertReady();
+
     [SignedInClaudeFact]
     public async Task RawStdinSteerJoinsTheRunningToolTurn()
     {
@@ -116,37 +117,10 @@ public sealed class ClaudeCliSessionLiveTests
 
 public sealed class SignedInClaudeFactAttribute : FactAttribute
 {
-    private static readonly Lazy<string?> SkipReason = new(CheckSignIn);
+    private static readonly Lazy<LiveTestPrerequisite> Prerequisite = new(() =>
+        LiveTestPrerequisite.Check("Claude Code", "claude", ["auth", "status"], "Claude Code is required."));
 
-    public SignedInClaudeFactAttribute() => Skip = SkipReason.Value;
+    public SignedInClaudeFactAttribute() => Skip = Prerequisite.Value.SkipReason;
 
-    private static string? CheckSignIn()
-    {
-        var probe = new CliRunner().Claude.TestCliPath();
-        if (!probe.Available)
-            return "Claude Code is required.";
-
-        try
-        {
-            using var process = Process.Start(new ProcessStartInfo
-            {
-                FileName = probe.Path,
-                ArgumentList = { "auth", "status" },
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true,
-            })!;
-            if (!process.WaitForExit(8000))
-            {
-                process.Kill(entireProcessTree: true);
-                return "Claude Code auth status timed out.";
-            }
-            return process.ExitCode == 0 ? null : "Sign in using the Claude Code CLI to run this test.";
-        }
-        catch (System.ComponentModel.Win32Exception)
-        {
-            return "Claude Code auth status is unavailable.";
-        }
-    }
+    internal static void AssertReady() => Prerequisite.Value.AssertReady();
 }

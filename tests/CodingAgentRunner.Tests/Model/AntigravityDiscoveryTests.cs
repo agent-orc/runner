@@ -20,18 +20,12 @@ public class AntigravityDiscoveryTests
     public void VersionProbe_UsesAgyVersionExitAndOutput()
     {
         if (OperatingSystem.IsWindows()) return;
-        var path = Path.Combine(Path.GetTempPath(), "agy-probe-" + Guid.NewGuid().ToString("N"));
-        File.WriteAllText(path, "#!/bin/sh\n[ \"$1\" = \"--version\" ] || exit 9\nprintf '1.4.0\\n'\n");
-        try
-        {
-            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            var engine = new CliRunEngine(BuiltInDescriptors.Antigravity, new CliOptions { AntigravityPath = path });
-            var result = engine.TestCliPath();
-            Assert.True(result.Available);
-            Assert.Equal("1.4.0", result.Version);
-            Assert.Equal(path, result.Path);
-        }
-        finally { File.Delete(path); }
+        var path = ExecutableFixture();
+        var engine = new CliRunEngine(BuiltInDescriptors.Antigravity, new CliOptions { AntigravityPath = path });
+        var result = engine.TestCliPath();
+        Assert.True(result.Available);
+        Assert.Equal("1.4.0", result.Version);
+        Assert.Equal(path, result.Path);
     }
 
     [Theory]
@@ -40,22 +34,25 @@ public class AntigravityDiscoveryTests
     public async Task Discovery_InvokesModelsCommand(string cliType)
     {
         if (OperatingSystem.IsWindows()) return;
-        var path = Path.Combine(Path.GetTempPath(), "agy-models-" + Guid.NewGuid().ToString("N"));
-        File.WriteAllText(path,
-            "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then printf '1.4.0\\n'; exit 0; fi\n" +
-            "if [ \"$1\" = \"models\" ]; then printf 'gemini-4-argon-low\\tGemini 4 Argon (Low)\\n'; exit 0; fi\nexit 9\n");
-        try
-        {
-            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            var options = cliType == CliTypes.Agy
-                ? new CliOptions { AgyPath = path }
-                : new CliOptions { AntigravityPath = path };
-            var runner = new CliRunner(options);
-            var catalog = await runner.DiscoverModelsAsync(cliType);
-            Assert.Equal(cliType, catalog.CliType);
-            Assert.Equal("1.4.0", catalog.CliVersion);
-            Assert.Equal("gemini-4-argon-low", Assert.Single(catalog.Models).Id);
-        }
-        finally { File.Delete(path); }
+        var path = ExecutableFixture();
+        var options = cliType == CliTypes.Agy
+            ? new CliOptions { AgyPath = path }
+            : new CliOptions { AntigravityPath = path };
+        var runner = new CliRunner(options);
+        var catalog = await runner.DiscoverModelsAsync(cliType);
+        Assert.Equal(cliType, catalog.CliType);
+        Assert.Equal("1.4.0", catalog.CliVersion);
+        Assert.Equal("gemini-4-argon-low", Assert.Single(catalog.Models).Id);
+    }
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private static string ExecutableFixture()
+    {
+        // A concurrent fork can inherit the write handle of a newly created script
+        // until exec, causing ETXTBSY when we launch it. The build copies this fixture
+        // before any test-host processes start. chmod does not open it for writing.
+        var path = Path.Combine(AppContext.BaseDirectory, "testdata", "model-discovery", "agy.sh");
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return path;
     }
 }
