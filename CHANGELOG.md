@@ -6,6 +6,15 @@ All notable changes to CodingAgentRunner are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Claude Opus 5.6 (`claude-opus-5-6`) and Claude Sonnet 5.6 (`claude-sonnet-5-6`)
+  in `KnownModels`, the thinking-level table, and the price seed. Both have the
+  low to max effort ladder with `medium` as default, a 1M context window, and the
+  5.5 prices. They are now the newest Claude entries; they need Claude Code
+  2.1.354 or later. The 5.5 models stay supported, and the `sonnet` and `opus`
+  short-name mappings are unchanged.
+
 ## [0.9.0] - 2026-12-19
 
 ### Added

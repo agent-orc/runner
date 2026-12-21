@@ -12,6 +12,8 @@ public class CliThinkingLevelsTests
     [InlineData("claude-opus-4-6", "low,medium,high,max")]
     [InlineData("claude-opus-4-5", "low,medium,high,max")]
     [InlineData("claude-opus-5", "low,medium,high,xhigh,max")]
+    [InlineData("claude-opus-5-6", "low,medium,high,xhigh,max")]
+    [InlineData("claude-sonnet-5-6", "low,medium,high,xhigh,max")]
     [InlineData("claude-opus-5-5", "low,medium,high,xhigh,max")]
     [InlineData("claude-fable-5-1", "low,medium,high,xhigh,max")]
     [InlineData("claude-sonnet-5", "low,medium,high,xhigh,max")]
@@ -86,6 +88,8 @@ public class CliThinkingLevelsTests
     [Theory]
     [InlineData("claude-haiku-5-5", "medium")]
     [InlineData("claude-opus-5-5", "medium")]
+    [InlineData("claude-opus-5-6", "medium")]
+    [InlineData("claude-sonnet-5-6", "medium")]
     [InlineData("claude-opus-5", "high")]
     [InlineData("claude-fable-5-1", "high")]
     public void Claude_DefaultPerModel(string model, string expected)

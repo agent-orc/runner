@@ -4,12 +4,52 @@ namespace CodingAgentRunner.Pricing;
 /// <summary>Static price snapshot generated from the pinned TokenEconomy catalogue.</summary>
 internal static class ModelPriceSeed
 {
-    internal const string SourceVersion = "0.3.7+CAR-25";
-    internal const string SourceSnapshotDate = "2026-11-02";
-    internal const string SourceSha256 = "fd8779c132691a6f2a749fbb6c272d84a77834bd316e3c51eb1a5b10ce23a2c6";
+    internal const string SourceVersion = "0.3.7+CAR-45";
+    internal const string SourceSnapshotDate = "2026-12-21";
+    internal const string SourceSha256 = "75edaf8296ea9bc21dcdc7d37116bc544c9787ff010e667691f7c73a4350b3e4";
 
     internal static IReadOnlyList<ModelListing> Listings() =>
     [
+        new()
+        {
+            ModelId = "claude-sonnet-5-6",
+            Vendor = "anthropic",
+            Note = "Current Sonnet since 2026-12-21. Claude Code needs v2.1.354 or later; Claude Code 2.1.327 reports unrecognized_model (runner probe, 2026-12-21).",
+            History =
+            [
+                new()
+                {
+                    ValidFrom = new DateTime(2026, 12, 21, 0, 0, 0, DateTimeKind.Utc),
+                    InputPerMTok = 2m,
+                    OutputPerMTok = 10m,
+                    CacheReadPerMTok = 0.1m,
+                    CacheWritePerMTok = 2.5m,
+                    Currency = "USD",
+                    Source = "Anthropic pricing page, release notes, and Claude Code changelog 2.1.354; verified 2026-12-21. https://platform.claude.com/docs/en/about-claude/pricing; https://platform.claude.com/docs/en/release-notes/overview; https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md",
+                    Note = "Standard global Claude API rates, equal to Sonnet 5.5. Cache writes use the 5-minute $2.5/MTok tariff; the 1-hour cache write ($4/MTok) is not represented by this standard-rate entry. Dates use midnight UTC as a calendar-day convention, not a published intraday billing cutover.",
+                },
+            ],
+        },
+        new()
+        {
+            ModelId = "claude-opus-5-6",
+            Vendor = "anthropic",
+            Note = "Current Opus since 2026-12-21. Claude Code needs v2.1.354 or later; Claude Code 2.1.327 reports unrecognized_model (runner probe, 2026-12-21).",
+            History =
+            [
+                new()
+                {
+                    ValidFrom = new DateTime(2026, 12, 21, 0, 0, 0, DateTimeKind.Utc),
+                    InputPerMTok = 4m,
+                    OutputPerMTok = 20m,
+                    CacheReadPerMTok = 0.2m,
+                    CacheWritePerMTok = 5m,
+                    Currency = "USD",
+                    Source = "Anthropic pricing page, release notes, and Claude Code changelog 2.1.354; verified 2026-12-21. https://platform.claude.com/docs/en/about-claude/pricing; https://platform.claude.com/docs/en/release-notes/overview; https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md",
+                    Note = "Standard global Claude API rates, equal to Opus 5.5. Cache writes use the 5-minute $5/MTok tariff; the 1-hour cache write ($8/MTok) is not represented by this standard-rate entry. Dates use midnight UTC as a calendar-day convention, not a published intraday billing cutover.",
+                },
+            ],
+        },
         new()
         {
             ModelId = "claude-haiku-5-5",

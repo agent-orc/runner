@@ -80,7 +80,8 @@ public static class CliThinkingLevels
             if (!n.StartsWith("claude-", StringComparison.Ordinal)) return [];
             if (n.Contains("haiku-4-5", StringComparison.Ordinal)) return [];
             if (n.Contains("haiku-5-5", StringComparison.Ordinal)) return ClaudeXHighMaxLevels;
-            if (n is "claude-fable-5-1" or "claude-opus-5" or "claude-opus-5-5")
+            if (n is "claude-fable-5-1" or "claude-opus-5" or "claude-opus-5-5"
+                or "claude-opus-5-6")
                 return ClaudeXHighMaxLevels;
             if (n.Contains("opus-4-8", StringComparison.Ordinal)
                 || n.Contains("opus-4-7", StringComparison.Ordinal))
@@ -90,7 +91,7 @@ public static class CliThinkingLevels
                 return ClaudeMaxLevels;
             // Sonnet 5 supports the full ladder including xhigh and max (per the
             // Claude Code 2.1.x model metadata); the substring also covers point
-            // releases like sonnet-5-5. Note "sonnet-4-5" does NOT match this.
+            // releases like sonnet-5-5 and sonnet-5-6. Note "sonnet-4-5" does NOT match this.
             if (n.Contains("sonnet-5", StringComparison.Ordinal)) return ClaudeXHighMaxLevels;
             if (n.Contains("sonnet-4-6", StringComparison.Ordinal)) return ClaudeBasicLevels;
             if (n.StartsWith("claude-opus-", StringComparison.Ordinal)) return ClaudeMaxLevels;
@@ -155,6 +156,8 @@ public static class CliThinkingLevels
         var modelId = model ?? string.Empty;
         return modelId.Contains("haiku-5-5", StringComparison.OrdinalIgnoreCase)
                || modelId.Contains("opus-5-5", StringComparison.OrdinalIgnoreCase)
+               || modelId.Contains("opus-5-6", StringComparison.OrdinalIgnoreCase)
+               || modelId.Contains("sonnet-5-6", StringComparison.OrdinalIgnoreCase)
             ? Medium : High;
     }
 

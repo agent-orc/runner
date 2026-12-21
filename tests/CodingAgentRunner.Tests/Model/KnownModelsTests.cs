@@ -10,6 +10,8 @@ public class KnownModelsTests
     [InlineData(CliTypes.Codex, "gpt-6.1-sol")]
     [InlineData(CliTypes.Codex, "gpt-6.1-terra")]
     [InlineData(CliTypes.Claude, "claude-opus-5")]
+    [InlineData(CliTypes.Claude, "claude-opus-5-6")]
+    [InlineData(CliTypes.Claude, "claude-sonnet-5-6")]
     [InlineData(CliTypes.Claude, "claude-opus-5-5")]
     [InlineData(CliTypes.Claude, "claude-sonnet-5-5")]
     [InlineData(CliTypes.Claude, "claude-fable-5-1")]
@@ -48,6 +50,8 @@ public class KnownModelsTests
 
     [Theory]
     [InlineData("claude-fable-5-1", 1_000_000)]
+    [InlineData("claude-opus-5-6", 1_000_000)]
+    [InlineData("claude-sonnet-5-6", 1_000_000)]
     [InlineData("claude-opus-5-5", 1_000_000)]
     [InlineData("claude-opus-5", 1_000_000)]
     [InlineData("claude-sonnet-5-5", 1_000_000)]
@@ -78,7 +82,8 @@ public class KnownModelsTests
     public void Registry_OrderingIsNewestFirstWithinCli()
     {
         var claude = KnownModels.For(CliTypes.Claude);
-        Assert.Equal("claude-sonnet-5-5", claude[0].Id);
+        Assert.Equal("claude-sonnet-5-6", claude[0].Id);
+        Assert.Equal("claude-opus-5-6", claude[1].Id);
         Assert.Equal(claude.OrderByDescending(model => model.GenerationOrder), claude);
         var codex = KnownModels.For(CliTypes.Codex);
         Assert.Equal(codex.OrderByDescending(model => model.GenerationOrder), codex);

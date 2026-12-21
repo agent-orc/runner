@@ -38,6 +38,8 @@ public static class KnownModels
     [
         // Claude families covered by the static reasoning table. Keep the
         // existing short-name mappings stable; CLI alias targets vary by provider.
+        Claude("claude-sonnet-5-6", "Claude Sonnet 5.6", 5_065, contextWindow: ClaudeLongContext),
+        Claude("claude-opus-5-6", "Claude Opus 5.6", 5_064, contextWindow: ClaudeLongContext),
         Claude("claude-sonnet-5-5", "Claude Sonnet 5.5", 5_055, contextWindow: ClaudeLongContext),
         Claude("claude-opus-5-5", "Claude Opus 5.5", 5_054, contextWindow: ClaudeLongContext),
         Claude("claude-fable-5-1", "Claude Fable 5.1", 5_051, contextWindow: ClaudeLongContext),

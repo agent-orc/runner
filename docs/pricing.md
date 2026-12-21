@@ -19,9 +19,9 @@ It ships in the core `CodingAgentRunner` package — reference it the same way y
 
 ## The cost API
 
-`ModelPriceCatalog.Default` is the seeded catalog. It uses a 2026-11-02 snapshot
+`ModelPriceCatalog.Default` is the seeded catalog. It uses a 2026-12-21 snapshot
 based on TokenEconomy 0.3.7, with provider-verified Haiku 5.5, GPT-6.1 Terra,
-and Sonnet 5.5 cache-read corrections. Everything on it is pure
+and Sonnet 5.5 cache-read corrections, plus Claude Opus 5.6 and Sonnet 5.6. Everything on it is pure
 and deterministic.
 
 ```csharp
