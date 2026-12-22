@@ -64,4 +64,14 @@ public class CodexAdapterTests
         Assert.Equal("active", plan.Items[0].Status);
         Assert.Equal("update_plan", Assert.IsType<CliRunEvent.ToolStarted>(events[1]).ToolName);
     }
+
+    // CAR-47: turn.failed keeps its failure when the error is a plain string or null.
+    [Theory]
+    [InlineData("""{"type":"turn.failed","error":{"message":"boom"}}""", "boom")]
+    [InlineData("""{"type":"turn.failed","error":"boom"}""", "boom")]
+    [InlineData("""{"type":"turn.failed","error":null}""", "error")]
+    [InlineData("""{"type":"turn.failed","error":{"message":7}}""", "error")]
+    [InlineData("""{"type":"turn.failed"}""", "error")]
+    public void TurnFailed_WithAnyErrorShape_IsReported(string line, string reason)
+        => Assert.Equal(reason, Assert.IsType<CliRunEvent.TurnFailed>(Assert.Single(Map(line))).Reason);
 }

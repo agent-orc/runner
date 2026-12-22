@@ -115,9 +115,14 @@ public static class CodexEventAdapter
             }
             case "turn.failed":
             {
-                var reason = root.TryGetProperty("error", out var e) && e.TryGetProperty("message", out var m)
-                    ? (m.GetString() ?? "error")
-                    : "error";
+                // The error has shipped as an object with a message and as a plain
+                // string; any other shape still reports the failure.
+                var reason = !root.TryGetProperty("error", out var e) ? null
+                    : e.ValueKind == JsonValueKind.String ? e.GetString()
+                    : e.ValueKind == JsonValueKind.Object && e.TryGetProperty("message", out var m)
+                        && m.ValueKind == JsonValueKind.String ? m.GetString()
+                    : null;
+                reason ??= "error";
                 yield return new CliRunEvent.TurnFailed(reason) { RunId = runId };
                 yield break;
             }

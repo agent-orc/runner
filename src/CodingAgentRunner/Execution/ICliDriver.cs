@@ -31,7 +31,12 @@ public interface ICliDriver
     /// </summary>
     Task<PreSpawnHealthResult> EnsureHealthyAsync(CancellationToken ct = default);
 
-    /// <summary>Start a run. Returns the live <see cref="CliRunInfo"/>, or an error string.</summary>
+    /// <summary>
+    /// Start a run. Returns the live <see cref="CliRunInfo"/>, or an error string.
+    /// A start whose <see cref="CliRunRequest.RunId"/> is still starting, running or in
+    /// a quota wait is refused with an "already in flight" error; no second process is
+    /// spawned.
+    /// </summary>
     Task<(CliRunInfo? Run, string? Error)> StartAsync(CliRunRequest request, CancellationToken ct = default);
 
     /// <summary>
@@ -51,8 +56,10 @@ public interface ICliDriver
     /// <summary>
     /// Terminate the live process for <paramref name="runId"/>. The
     /// <paramref name="reason"/> flows into the outcome classifier so a deliberate
-    /// stop is reported as stopped, not as a failed self-crash. Returns false when
-    /// no process is tracked under that id.
+    /// stop is reported as stopped, not as a failed self-crash. A stop during the
+    /// start (before the process exists) is applied as soon as it is spawned, and a
+    /// stop during a quota wait ends the run as stopped without starting the CLI
+    /// again. Returns false when no run is tracked under that id.
     /// </summary>
     bool Stop(string runId, RunStopReason reason = RunStopReason.UserStop);
 
@@ -78,7 +85,8 @@ public interface ICliDriver
     /// and file handles. After this, <see cref="GetOutput"/> reads from the persisted
     /// log and <see cref="GetExecution"/> returns null. The engine does NOT auto-evict
     /// finished runs (so the result stays readable); call this once you have consumed
-    /// a run's outcome. Returns false when the id is unknown.
+    /// a run's outcome. Forgetting a run in a quota wait ends it as stopped; the CLI
+    /// is not started again. Returns false when the id is unknown.
     /// </summary>
     bool Forget(string runId);
 
@@ -126,6 +134,10 @@ public interface ICliDriver
     /// <summary>Raised once when a run's process has exited and been classified.</summary>
     event Action<string, CliRunInfo>? OnFinished;
 
-    /// <summary>Typed lifecycle events — the primary contract for driving a phase-aware watchdog.</summary>
+    /// <summary>
+    /// Typed lifecycle events — the primary contract for driving a phase-aware watchdog.
+    /// Every event of this driver calls each subscriber separately: a subscriber that
+    /// throws is logged and does not keep the event from the subscribers after it.
+    /// </summary>
     event Action<string, CliRunEvent>? OnRunEvent;
 }
