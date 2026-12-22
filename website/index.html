@@ -160,6 +160,17 @@
   .table-wrap{overflow-x:visible;border:1px solid var(--line);border-radius:12px;background:#fff;margin-top:10px;}
   .table-wrap table{margin:0;width:100%;min-width:0;table-layout:fixed;}
   .table-wrap .pill{margin-left:0;}
+  .sessions-two{grid-template-columns:minmax(0,1fr) minmax(0,1fr);}
+  @media(max-width:760px){.sessions-two{grid-template-columns:minmax(0,1fr);}}
+  @media(max-width:760px){
+    .session-table-wrap{border:0;background:transparent;}
+    .session-table-wrap table,.session-table-wrap tbody,.session-table-wrap tr,.session-table-wrap td{display:block;width:100%;}
+    .session-table-wrap thead{display:none;}
+    .session-table-wrap tr{background:#fff;border:1px solid var(--line);border-radius:10px;margin:10px 0;padding:8px 10px;}
+    .session-table-wrap td{border:0;border-bottom:1px solid #eef0f8;display:grid;grid-template-columns:minmax(96px,34%) minmax(0,1fr);gap:10px;padding:7px 0;font-size:14px;}
+    .session-table-wrap td:last-child{border-bottom:0;}
+    .session-table-wrap td:before{content:attr(data-label);color:var(--muted);font-size:12px;font-weight:750;text-transform:uppercase;letter-spacing:.03em;}
+  }
   .perf-table-wrap{overflow:visible;}
   .perf-table-wrap table{width:100%;min-width:0;table-layout:fixed;}
   .perf-table th,.perf-table td{padding:clamp(6px,1vw,10px);font-size:clamp(12px,1.2vw,14px);line-height:1.35;overflow-wrap:anywhere;}
@@ -288,6 +299,7 @@
         <div class="nav-menu-panel">
           <a href="#overview">Your CLI subscription</a>
           <a href="#sessions">One-shot or session</a>
+          <a href="#session-support">Session support per CLI</a>
         </div>
       </details>
       <details class="nav-menu">
@@ -465,12 +477,13 @@
 </section>
 
 <section id="sessions">
-  <div class="wrap two">
+  <div class="wrap two sessions-two">
     <div>
       <h2>One-shot, or a full session</h2>
-      <p class="lead">Use it as a one-shot call — send a prompt, read the result, done. Or keep a run going and drive a longer, back-and-forth task: react to each tool call, send follow-ups, and stop the run when you decide it's done. Completion comes from the CLI's own signal, not from scraping the output for a marker.</p>
+      <p class="lead">Use it as a one-shot call — send a prompt, read the result, done. Each one-shot run starts one CLI process, reports its events and ends with one <code>RunEnded</code>. Completion comes from the CLI's own signal, not from scraping the output for a marker.</p>
     </div>
     <div>
+      <p class="exlabel">One-shot <span>— react to the typed event stream</span></p>
       <pre><span class="c">// React to the typed event stream.</span>
 driver.OnRunEvent += (runId, e) =&gt;
 {
@@ -487,6 +500,58 @@ driver.OnRunEvent += (runId, e) =&gt;
 driver.Stop(<span class="s">"task-1"</span>, RunStopReason.UserStop);</pre>
     </div>
   </div>
+  <div class="wrap two sessions-two" style="margin-top:22px;">
+    <div>
+      <p class="lead">For a longer back-and-forth task, open a session with <code>CliRunner.OpenSessionAsync</code>. A session runs turns one after another and accepts follow-ups while a turn is running:</p>
+      <ul class="lead">
+        <li><b><code>Steer</code></b> sends the message into the running turn. A CLI that cannot steer queues it, and the receipt names the reason (<code>steer-unsupported</code>, <code>no-active-turn</code>).</li>
+        <li><b><code>Queue</code></b> holds the message until the turn ends; the session then starts the next turn by itself, in arrival order.</li>
+        <li><b><code>Interrupt</code></b> stops the running turn, then sends the message as the next turn. <code>InterruptAsync</code> stops a turn without a message.</li>
+      </ul>
+      <p class="lead">Follow-ups are reported on the session's event stream as <code>FollowUpAccepted</code>, <code>FollowUpDelivered</code> and <code>FollowUpDropped</code>. A message that was not delivered when the session ended comes back with its text. A later turn, or a new session with <code>ResumeSessionId</code>, resumes the same CLI conversation. An idle session closes after 15 minutes by default. The one-shot API is unchanged. See <a href="https://github.com/agent-orc/runner/blob/main/docs/interactive-sessions.md">docs/interactive-sessions.md</a>.</p>
+    </div>
+    <div>
+
+      <p class="exlabel">Session <span>— follow-ups while a turn runs</span></p>
+      <pre><span class="k">using</span> CodingAgentRunner.Model;
+<span class="k">using</span> CodingAgentRunner.Sessions;
+
+<span class="k">await using var</span> session = <span class="k">await</span> runner.OpenSessionAsync(<span class="k">new</span> CliSessionRequest
+{
+    CliType = CliTypes.Claude,
+    WorkingDirectory = repo,
+});
+
+CliTurnHandle turn = <span class="k">await</span> session.StartTurnAsync(<span class="k">new</span> CliTurnInput(<span class="s">"Fix the failing build."</span>));
+
+<span class="c">// Into the running turn, or queued as the next turn.</span>
+FollowUpReceipt steer = <span class="k">await</span> session.SendFollowUpAsync(
+    <span class="k">new</span> CliFollowUp(<span class="s">"m-2"</span>, <span class="s">"Keep the public API."</span>, FollowUpMode.Steer));
+<span class="k">await</span> session.SendFollowUpAsync(
+    <span class="k">new</span> CliFollowUp(<span class="s">"m-3"</span>, <span class="s">"Then update the changelog."</span>, FollowUpMode.Queue));
+
+CliRunEvent.RunEnded first = <span class="k">await</span> turn.Completion;
+
+<span class="c">// Stop the active turn and drop what is still queued.</span>
+<span class="k">await</span> session.InterruptAsync(<span class="k">new</span> CliInterruptOptions(DropQueued: <span class="k">true</span>));</pre>
+      <p class="lead" style="font-size:14px;">Read <code>session.Events</code> with one consumer for turn output and follow-up events.</p>
+    </div>
+  </div>
+  <div class="wrap">
+    <h3 id="session-support">What each CLI supports in a session</h3>
+    <p class="lead">The session asks the installed CLI for its version when it opens and reports the result as <code>CliSessionCapabilities</code> (<code>Steer</code>, <code>SteerPoint</code>, <code>NativeQueue</code>, <code>Interrupt</code>, <code>Resume</code>). Below the minimum version, a session still works, and <code>Steer</code> requests are queued.</p>
+    <div class="table-wrap session-table-wrap">
+      <table>
+        <thead><tr><th>CLI</th><th>Session process</th><th>Steer</th><th>Queue</th><th>Interrupt</th><th>Resume</th><th>Minimum version</th></tr></thead>
+        <tbody>
+        <tr><td data-label="CLI"><span><b>Claude Code</b> <code>claude</code></span></td><td data-label="Session process"><span>One <code>stream-json</code> process across turns</span></td><td data-label="Steer"><span><code>priority: "next"</code>, read at the next tool boundary</span></td><td data-label="Queue"><span>Native: <code>priority: "later"</code></span></td><td data-label="Interrupt"><span><code>interrupt</code> control request</span></td><td data-label="Resume"><span><code>--resume</code></span></td><td data-label="Minimum version"><span>2.1.327 for steer and native queue (provisional); older versions use the runner queue</span></td></tr>
+        <tr><td data-label="CLI"><span><b>OpenAI Codex</b> <code>codex</code></span></td><td data-label="Session process"><span>One <code>codex app-server</code> process across turns</span></td><td data-label="Steer"><span><code>turn/steer</code>, read at the next model call</span></td><td data-label="Queue"><span>Runner queue, next turn after <code>turn/completed</code></span></td><td data-label="Interrupt"><span><code>turn/interrupt</code></span></td><td data-label="Resume"><span><code>thread/resume</code></span></td><td data-label="Minimum version"><span>0.99.0; older versions run one process per turn with the runner queue</span></td></tr>
+        <tr><td data-label="CLI"><span><b>Google Antigravity</b> <code>antigravity</code></span></td><td data-label="Session process"><span>One <code>agy acp</code> process across turns</span></td><td data-label="Steer"><span>A second <code>session/prompt</code></span></td><td data-label="Queue"><span>Runner queue</span></td><td data-label="Interrupt"><span><code>session/cancel</code></span></td><td data-label="Resume"><span><code>session/load</code></span></td><td data-label="Minimum version"><span>agy 1.5.31 for steer; older versions queue steer requests</span></td></tr>
+        <tr><td data-label="CLI"><span><b>Antigravity print mode</b> <code>agy</code></span></td><td data-label="Session process"><span>One print process per turn</span></td><td data-label="Steer"><span>No — queued</span></td><td data-label="Queue"><span>Runner queue</span></td><td data-label="Interrupt"><span>Stops the print process</span></td><td data-label="Resume"><span>Conversation id on the next turn</span></td><td data-label="Minimum version"><span>—</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
 </section>
 
 <section id="agents">
@@ -499,8 +564,8 @@ driver.Stop(<span class="s">"task-1"</span>, RunStopReason.UserStop);</pre>
         <tr><th>Agent</th><th>Type id</th><th>Status</th><th>Context</th><th>Adapter / stream</th><th>Notes</th></tr>
         <tr><td><b>Claude Code</b></td><td><code>claude</code></td><td><span class="pill done">supported</span></td><td>clean or shared</td><td>Claude <code>stream-json</code> adapter</td><td>Primary supported CLI with native structured output and clean-context isolation.</td></tr>
         <tr><td><b>OpenAI Codex</b></td><td><code>codex</code></td><td><span class="pill done">supported</span></td><td>clean or shared</td><td>Codex <code>stream-json</code> adapter</td><td>Primary supported CLI; reasoning models may emit heartbeat-style liveness while thinking.</td></tr>
-        <tr><td><b>Google Antigravity</b></td><td><code>agy</code></td><td><span class="pill done">opt-in</span></td><td>shared only</td><td>agy print-mode adapter</td><td>Print mode with streamed input and output.</td></tr>
-        <tr><td><b>Google Antigravity</b></td><td><code>antigravity</code></td><td><span class="pill done">driver shipped</span></td><td>shared only</td><td>Antigravity adapter</td><td>Existing launch and event contract.</td></tr>
+        <tr><td><b>Google Antigravity</b></td><td><code>agy</code></td><td><span class="pill done">opt-in</span></td><td>shared only</td><td><code>AgyEventAdapter</code></td><td>Print mode: <code>agy -p</code> with stream-JSON input and output, one process per prompt. Sessions queue follow-ups. Resolve with <code>runner.Agy</code>.</td></tr>
+        <tr><td><b>Google Antigravity</b></td><td><code>antigravity</code></td><td><span class="pill done">driver shipped</span></td><td>shared only</td><td>Antigravity adapter; ACP in sessions</td><td>One-shot runs send a stream-JSON prompt to <code>agy</code>. <code>OpenSessionAsync</code> keeps one <code>agy acp</code> process across turns, with steer on agy 1.5.31 and newer.</td></tr>
         <tr><td><b>GitHub Copilot</b></td><td><code>copilot</code></td><td><span class="pill removed">removed</span></td><td>n/a</td><td>no supported adapter</td><td>Dropped because the headless path was PTY/TUI-dependent instead of fitting the hardened structured stream engine.</td></tr>
       </table>
     </div>
@@ -508,15 +573,15 @@ driver.Stop(<span class="s">"task-1"</span>, RunStopReason.UserStop);</pre>
     <div class="cards" style="margin-top:18px;">
       <div class="card" id="agent-claude">
         <h3><span class="dot"></span>Claude Code <span class="pill done">supported</span></h3>
-        <p>Claude Code is a first-class driver. It can run with clean isolated CLI homes, emits structured output through its own adapter, and participates in the shared event, watchdog, quota and metrics flow.</p>
+        <p>Claude Code is a first-class driver. It can run with clean isolated CLI homes, emits structured output through its own adapter, and participates in the shared event, watchdog, quota and metrics flow. The newest known models are Claude Opus 5.6 (<code>claude-opus-5-6</code>) and Claude Sonnet 5.6 (<code>claude-sonnet-5-6</code>): 1M context window, effort <code>low</code> to <code>max</code> with <code>medium</code> as default. They need Claude Code 2.1.354 or later. The 5.5 models stay supported.</p>
       </div>
       <div class="card" id="agent-codex">
         <h3><span class="dot"></span>OpenAI Codex <span class="pill done">supported</span></h3>
-        <p>Codex is a first-class driver with clean-context support, a Codex-specific stream adapter, and capability metadata for thinking levels and reasoning-model liveness behavior.</p>
+        <p>Codex is a first-class driver with clean-context support, a Codex-specific stream adapter, and capability metadata for thinking levels and reasoning-model liveness behavior. Sessions use <code>codex app-server</code> on Codex 0.99.0 and newer.</p>
       </div>
       <div class="card" id="agent-antigravity">
         <h3><span class="dot"></span>Google Antigravity <span class="pill done">driver shipped</span></h3>
-        <p>Antigravity uses the <code>agy</code> executable and shared CLI state. Both descriptors run Google models. Select <code>agy</code> for print mode or <code>antigravity</code> for the existing launch and event contract.</p>
+        <p>Antigravity uses the <code>agy</code> executable and shared CLI state. Both descriptors run Google models. Select <code>agy</code> for print mode: one process per prompt, and a session queues follow-ups. Select <code>antigravity</code> for sessions over <code>agy acp</code>: one process across turns, steer on agy 1.5.31 and newer, <code>session/cancel</code> to stop, <code>session/load</code> to resume. <code>AntigravityCliModelDiscovery</code> reads the installed models from <code>agy models</code>.</p>
       </div>
       <div class="card" id="agent-copilot">
         <h3><span class="dot"></span>GitHub Copilot <span class="pill removed">removed</span></h3>
@@ -543,7 +608,7 @@ driver.Stop(<span class="s">"task-1"</span>, RunStopReason.UserStop);</pre>
   <div class="wrap two">
     <div>
       <h2>One vocabulary across CLIs</h2>
-      <p class="lead">All the supported CLIs stream NDJSON on stdout — one JSON object per line — but each uses its own frame vocabulary for the same ideas. A session start is a <code>system</code> frame in Claude, <code>thread.started</code> in Codex, and <code>init</code> in Antigravity; the corresponding IDs are <code>session_id</code>, <code>thread_id</code>, and <code>conversation_id</code>. The cached-token fields are <code>cache_read_input_tokens</code>, <code>cached_input_tokens</code>, and <code>cache_read_tokens</code>.</p>
+      <p class="lead">All the supported CLIs stream NDJSON on stdout — one JSON object per line — but each uses its own frame vocabulary for the same ideas. A session start is a <code>system</code> frame in Claude, <code>thread.started</code> in Codex, and <code>init</code> in Antigravity; the corresponding IDs are <code>session_id</code>, <code>thread_id</code>, and <code>conversation_id</code>. The cached-token fields are <code>cache_read_input_tokens</code>, <code>cached_input_tokens</code>, and <code>cache_read_tokens</code>. Tokens written to the prompt cache are <code>cache_creation_input_tokens</code> in Claude and <code>cache_write_input_tokens</code> in Codex; both become <code>cache_write=</code> in the usage summary. Antigravity reports no cache writes.</p>
       <p class="lead">A per-CLI adapter folds all of that onto one closed <code>CliRunEvent</code> sum type. Your run logic is written once against that one vocabulary and never branches on which CLI — or which model — produced a line: you parse by frame type, not by model. The adapters are public, so <code>ClaudeEventAdapter.Map(line, runId)</code> (and the <code>CodexEventAdapter.Map</code> and <code>AntigravityEventAdapter.Map</code> equivalents) turn one output line into events without spawning a process.</p>
       <p class="lead">All of this assumes a structured wire protocol — NDJSON / JSON frames on stdout. A PTY/TUI-only CLI with no machine-readable output is the one shape CodingAgentRunner deliberately doesn't cover.</p>
       <p class="lead" style="font-size:14px;">The full per-frame mapping is in <a href="https://github.com/agent-orc/runner/blob/main/docs/cross-cli-normalization.md">docs/cross-cli-normalization.md</a>.</p>
@@ -555,6 +620,7 @@ driver.Stop(<span class="s">"task-1"</span>, RunStopReason.UserStop);</pre>
         <tr><td>Tool call</td><td><code>tool_use</code></td><td><code>command_call</code></td><td><code>tool_call</code></td><td><code>ToolStarted</code></td></tr>
         <tr><td>Turn complete</td><td><code>result</code></td><td><code>turn.completed</code></td><td><code>result</code></td><td><code>TurnCompleted</code></td></tr>
         <tr><td>Token usage</td><td><code>cache_read</code></td><td><code>cached_input</code></td><td><code>cached</code></td><td>usage on <code>TurnCompleted</code></td></tr>
+        <tr><td>Cache-write tokens</td><td><code>cache_creation_input_tokens</code></td><td><code>cache_write_input_tokens</code></td><td>—</td><td><code>cache_write=</code>, <code>UsageTokens.CacheWrite</code></td></tr>
       </table>
       <pre><span class="c">// One switch — same cases for every CLI.</span>
 driver.OnRunEvent += (runId, e) =&gt;
@@ -595,6 +661,9 @@ driver.OnRunEvent += (runId, e) =&gt;
         <li><b>stream-json → typed event stream</b><span class="pill done">done</span></li>
         <li><b>Lifecycle: stop · reap · built-in watchdog</b><span class="pill done">done</span></li>
         <li><b>Push events &amp; pull <code>StreamAsync</code></b><span class="pill done">done</span></li>
+        <li><b>Sessions (<code>OpenSessionAsync</code>): steer, queue, interrupt, resume</b><span class="pill done">done</span></li>
+        <li><b>Known models incl. Claude Opus 5.6 and Sonnet 5.6; model discovery</b><span class="pill done">done</span></li>
+        <li><b>Token usage incl. cache-write tokens</b><span class="pill done">done</span></li>
         <li><b>Environment diagnostics (<code>InspectEnvironment</code>): install + sign-in state, fixing commands</b><span class="pill done">done</span></li>
         <li><b>Quota cache · escalation · cap/gate</b><span class="pill done">done</span></li>
         <li><b>Pluggable process spawner (<code>CliOptions.Spawner</code>)</b><span class="pill done">done</span></li>
@@ -607,7 +676,7 @@ driver.OnRunEvent += (runId, e) =&gt;
     </div>
     <div>
       <h2 id="status">Status</h2>
-      <div class="note">Stable core, pre-1.0. The spawn engine, descriptor-driven CLI catalog, event contract, outcome model, watchdog, quota module, metrics recorder and optional rendering package are implemented and tested (566 tests, CI on Windows + Linux). BenchmarkDotNet micro-benchmarks are available as an optional manual run. The public API may still shift before 1.0 — pin a version and watch releases.</div>
+      <div class="note">Stable core, pre-1.0. Current release: 0.10.0. The spawn engine, descriptor-driven CLI catalog, event contract, outcome model, sessions, watchdog, quota module, metrics recorder and optional rendering package are implemented and covered by tests, with CI on Windows and Linux. BenchmarkDotNet micro-benchmarks are available as an optional manual run. The public API may still shift before 1.0 — pin a version and watch releases.</div>
       <h2 id="license" style="margin-top:22px;">License</h2>
       <p class="lead">Apache-2.0. Issues and pull requests welcome on <a href="https://github.com/agent-orc/runner">GitHub</a>.</p>
     </div>
@@ -765,7 +834,7 @@ dotnet run -c Release \
     RunId            = <span class="s">"task-42"</span>,
     Prompt           = promptText,
     WorkingDirectory = repo,
-    Model            = <span class="s">"claude-opus-4-8"</span>,
+    Model            = <span class="s">"claude-opus-5-6"</span>,   <span class="c">// needs Claude Code 2.1.354+</span>
     ThinkingLevel    = CliThinkingLevels.XHigh,   <span class="c">// normalized against the model</span>
     PermissionMode   = CliPermissionModes.Yolo,   <span class="c">// unattended; never prompts</span>
     <span class="c">// ContextMode defaults to 'clean' — an isolated per-run CLI home.</span>
@@ -870,7 +939,9 @@ driver.OnRunEvent += (runId, e) =&gt;
       <tr><td>Common core (Claude, Codex, Antigravity)</td><td><code>SessionStarted</code>, <code>OutputDelta</code>, <code>ToolStarted</code>/<code>ToolCompleted</code>, <code>TurnCompleted</code>/<code>TurnFailed</code>, <code>Unknown</code></td><td>The reliable baseline a consumer can depend on.</td></tr>
       <tr><td>CLI-specific (handle defensively)</td><td><code>SessionInitializing</code> (Claude), <code>TurnStarted</code> (Codex), <code>Heartbeat</code> (Codex), <code>RateLimitObserved</code> (Claude), <code>PlanUpdated</code> (Claude/Codex)</td><td>"May not arrive" — don't depend on them.</td></tr>
       <tr><td>Interrupt signal</td><td><code>Interrupt</code></td><td>A classifier-raised stop condition with a typed <code>InterruptReason</code> (<code>EnvironmentBlocker</code>, <code>QuotaExhausted</code>, <code>Sentinel</code>, <code>SelfReference</code>, <code>NeedsInput</code>, <code>SilentCompletion</code>) and an <code>IsFatal</code> flag — end a run stuck against a wall before the watchdog's silence budget runs out.</td></tr>
-      <tr><td>Reserved</td><td><code>NeedsInput</code>, <code>ApprovalRequested</code></td><td>Defined in the contract; no adapter emits them today.</td></tr>
+      <tr><td>Session follow-ups</td><td><code>FollowUpAccepted</code>, <code>FollowUpDelivered</code>, <code>FollowUpDropped</code></td><td>Emitted on <code>ICliSession.Events</code>. A dropped follow-up carries its text and the reason.</td></tr>
+      <tr><td>Approval</td><td><code>ApprovalRequested</code></td><td>Emitted by Antigravity sessions over <code>agy acp</code> for a permission request that agy's own policy leaves open. The runner then selects agy's one-time rejection option when offered.</td></tr>
+      <tr><td>Reserved</td><td><code>NeedsInput</code></td><td>Defined in the contract; no adapter emits it today.</td></tr>
     </table>
 
     <p class="exlabel">Interrupt classification <span>— a stop-worthy line becomes a typed event</span></p>
@@ -1025,7 +1096,7 @@ runner.Codex.OnRunEvent += (runId, e) =&gt;
 };</pre>
 
     <h3 id="metrics-rendering">Metrics &amp; optional rendering</h3>
-    <p class="lead">The recorder rebuilds metrics from the same typed events your UI, watchdog or quota layer already receives — no second data source. The optional rendering package is separate: core never references it, so non-UI consumers don't pay for Markdown parsing or Markdig.</p>
+    <p class="lead">The recorder rebuilds metrics from the same typed events your UI, watchdog or quota layer already receives — no second data source. Token counts per turn are input, cached input, cache-write input, output and reasoning tokens; cache writes are counted apart from <code>Input</code> and <code>Cached</code> as <code>TurnMetrics.CacheWriteInputTokens</code> and <code>RunMetrics.TotalCacheWriteInputTokens</code>. The optional rendering package is separate: core never references it, so non-UI consumers don't pay for Markdown parsing or Markdig.</p>
     <pre><span class="k">using</span> CodingAgentRunner.Metrics;
 <span class="k">using</span> CodingAgentRunner.Rendering;
 
@@ -1036,6 +1107,7 @@ driver.OnFinished += (runId, _) =&gt;
 {
     RunMetrics metrics = recorder.Build();
     Console.WriteLine($<span class="s">"first output: {metrics.TimeToFirstOutputMs / 1000.0:F1}s"</span>);
+    Console.WriteLine($<span class="s">"cache writes: {metrics.TotalCacheWriteInputTokens}"</span>);
 };
 
 IReadOnlyList&lt;RenderedLine&gt; lines = MarkdownRenderer.ToLines(agentMarkdown);

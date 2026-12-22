@@ -18,7 +18,7 @@ Package pages: [CodingAgentRunner](https://www.nuget.org/packages/CodingAgentRun
 
 It is the process-and-protocol layer for those CLIs: it spawns the agent CLI with the right binary, environment, and isolation; normalizes its `stream-json` output — a different frame dialect per CLI — into one structured event vocabulary; classifies the run's outcome; enforces a *platform-owns-git* boundary; tracks remaining quota with a cache that polls more often as usage approaches the limit; records run metrics; and can render agent Markdown through an optional package. Unlike a general process wrapper such as [CliWrap](https://github.com/Tyrrrz/CliWrap), it is specialized to coding-agent CLIs — it parses their `stream-json` output and classifies the run's outcome.
 
-> **Status: core complete, pre-1.0.** Extracted and generalized from **Agent Studio**, a production multi-agent orchestrator that has processed hundreds of millions of tokens through these CLIs. The spawn engine, descriptor-driven CLI catalog, event contract, outcome model, quota module, metrics recorder and optional rendering package are implemented and tested (566 tests, CI on Windows + Linux). BenchmarkDotNet micro-benchmarks are available as an optional manual run. The public API may still shift before 1.0 — pin a version and watch releases.
+> **Status: core complete, pre-1.0.** Extracted and generalized from **Agent Studio**, a production multi-agent orchestrator that has processed hundreds of millions of tokens through these CLIs. Current release: 0.10.0. The spawn engine, descriptor-driven CLI catalog, event contract, outcome model, sessions, quota module, metrics recorder and optional rendering package are implemented and covered by tests, with CI on Windows and Linux. BenchmarkDotNet micro-benchmarks are available as an optional manual run. The public API may still shift before 1.0 — pin a version and watch releases.
 
 ## Why
 
@@ -42,8 +42,8 @@ The library targets known coding-agent CLIs in their specific versions — it is
 |-------|---------|--------|---------|------------------|-------|
 | Claude Code | `claude` | supported | clean or shared | Claude `stream-json` adapter | First-class driver. |
 | OpenAI Codex | `codex` | supported | clean or shared | Codex `stream-json` adapter | First-class driver, including reasoning-model liveness metadata. |
-| Google Antigravity print mode | `agy` | opt-in | shared only | `AgyEventAdapter` | Resolve with `runner.Agy` or `runner.Get("agy")`. See [agy print mode](docs/cli-setup.md#agy-print-mode). |
-| Google Antigravity | `antigravity` | compatibility driver | shared only | Antigravity adapter | Retains the existing launch and event contract. |
+| Google Antigravity print mode | `agy` | opt-in | shared only | `AgyEventAdapter` | `agy -p` with stream-JSON input and output, one process per prompt; sessions queue follow-ups. Resolve with `runner.Agy` or `runner.Get("agy")`. See [agy print mode](docs/cli-setup.md#agy-print-mode). |
+| Google Antigravity | `antigravity` | compatibility driver | shared only | Antigravity adapter; ACP in sessions | One-shot runs send a stream-JSON prompt to `agy`. `OpenSessionAsync` keeps one `agy acp` process across turns, with steer on agy 1.5.31 and newer. |
 | GitHub Copilot | `copilot` | removed | n/a | no supported adapter | Removed because the headless path was PTY/TUI-dependent and did not fit the hardened structured stream engine. |
 
 `CliRunner.DiscoverModelsAsync(cliType, forceRefresh, ct)` returns the known models
@@ -51,6 +51,11 @@ and whether the installed CLI currently offers each one. Codex metadata comes fr
 `codex debug models`; Claude Code has no list command, so its known models are marked
 available based on CLI presence. Results use a bounded hardened spawn and an in-memory
 TTL cache. Antigravity model ids and labels come from `agy models`.
+
+The newest known Claude models are Claude Opus 5.6 (`claude-opus-5-6`) and Claude
+Sonnet 5.6 (`claude-sonnet-5-6`): 1M context window, effort `low` to `max` with
+`medium` as default. They need Claude Code 2.1.354 or later. The 5.5 models stay
+supported, and the `sonnet` and `opus` short names are unchanged.
 
 `Context` means the CLI's persistent home/state, not the repository or prompt size.
 `clean` creates a temporary per-run CLI home and seeds only the minimum auth/base config
@@ -68,6 +73,7 @@ Internally each CLI is a `CliDescriptor` — data plus a few pure delegates — 
 - ✅ Hardened binary resolution (`.cmd`→`.exe`, the prompt-truncation fix).
 - ✅ Process spawning: environment hardening, clean-context isolation, git-guard, stdin default-deny, Win32 handle-scrub spawner.
 - ✅ One event vocabulary across CLIs: each CLI's `stream-json` dialect normalized to the same closed `CliRunEvent` sum type (incl. the CLI's real completion signal) — write run logic once, never branch on the CLI or model.
+- ✅ Sessions (`CliRunner.OpenSessionAsync`): follow-ups while a turn runs — steer into the running turn, queue for the next turn, interrupt — with automatic queue draining, resume, and events that keep the text of undelivered messages.
 - ✅ One terminal event: `RunEnded` with a 3-valued outcome (completed / stopped / failed), classified from exit code + stop reason.
 - ✅ Typed interrupt classification (opt-in): an `IInterruptClassifier` raises a `CliRunEvent.Interrupt(InterruptReason, …, IsFatal)` for stop-worthy conditions (environment blocker, quota exhausted, silent completion, …); the library emits the event, your code decides whether to `Stop`.
 - ✅ Per-CLI capabilities (`CliCapabilities`: clean-context, resume, heartbeat-during-thinking, thinking levels) and overridable defaults resolved by specificity (`CliScope` / `CliDefault<T>`: CLI ▸ model ▸ thinking level) — ask the capability, don't switch on the CLI type.
@@ -78,6 +84,7 @@ Internally each CLI is a `CliDescriptor` — data plus a few pure delegates — 
 - ✅ Environment diagnostics (`CliRunner.InspectEnvironment()`): which CLIs are installed and signed in, plus the install command and sign-in steps for anything missing — as data (`EnvironmentReport` / `CliSetup`) and as a renderable text report.
 - ✅ Quota cache · escalation · cap/gate · free event-harvest (poll harder near the limit; skip a run before it hits the wall) — with built-in probes for Claude (OAuth usage endpoint, real server-side percent) and Codex (session-log rate limits).
 - ✅ Pluggable process spawner (`CliOptions.Spawner` / `ICliProcessSpawner`) — use `CliProcessSpawner.Decorate` to retain the default Windows handle scrub while adding host policy, or inject a custom launcher (e.g. a Windows PTY).
+- ✅ Token usage per turn, including cache-write tokens (`cache_write=`, `UsageTokens.CacheWrite`).
 - ✅ Run metrics from the event stream (`RunMetricsRecorder`) plus an optional `CodingAgentRunner.Rendering` package for Markdown/HTML UI output.
 - ✅ Optional BenchmarkDotNet micro-benchmarks for adapter parsing, usage parsing and rendering hot paths.
 - ✅ Built-in quota probes: `ClaudeOAuthUsageProbe` (the CLI's own usage endpoint) and `CodexSessionLogProbe` (rollout-log rate limits). The `IQuotaProbe` seam stays open for your own.
@@ -119,6 +126,54 @@ var (run, error) = await driver.StartAsync(new CliRunRequest
 // ... later, to stop a run on purpose (reported as 'stopped', not a crash):
 driver.Stop("task-1");
 ```
+
+### Sessions: follow-ups while a turn runs
+
+`CliRunner.OpenSessionAsync` opens a session that runs turns one after another
+and accepts follow-ups while a turn is running. `Steer` sends a message into the
+running turn, `Queue` holds it for the next turn, and `Interrupt` stops the turn and
+sends the message next. The session starts queued turns by itself, in arrival order.
+
+```csharp
+using CodingAgentRunner.Model;
+using CodingAgentRunner.Sessions;
+
+await using var session = await runner.OpenSessionAsync(new CliSessionRequest
+{
+    CliType = CliTypes.Claude,
+    WorkingDirectory = @"C:\repo",
+});
+
+CliTurnHandle turn = await session.StartTurnAsync(new CliTurnInput("Fix the failing build."));
+
+// Into the running turn, or queued as the next turn.
+FollowUpReceipt steer = await session.SendFollowUpAsync(
+    new CliFollowUp("m-2", "Keep the public API.", FollowUpMode.Steer));
+await session.SendFollowUpAsync(
+    new CliFollowUp("m-3", "Then update the changelog.", FollowUpMode.Queue));
+
+CliRunEvent.RunEnded first = await turn.Completion;
+
+// Stop the active turn and drop what is still queued.
+await session.InterruptAsync(new CliInterruptOptions(DropQueued: true));
+```
+
+Read `session.Events` with one consumer. It carries the turn output and
+`FollowUpAccepted`, `FollowUpDelivered` and `FollowUpDropped`; a message that was not
+delivered when the session ended comes back with its text. A CLI that cannot steer
+queues the message, and the receipt names the reason (`steer-unsupported`,
+`no-active-turn`). A later turn, or a new session with `ResumeSessionId`, resumes the
+same CLI conversation. An idle session closes after 15 minutes by default.
+
+| CLI | Session process | Steer | Queue | Interrupt | Resume | Minimum version |
+|-----|-----------------|-------|-------|-----------|--------|-----------------|
+| Claude Code (`claude`) | one `stream-json` process across turns | `priority: "next"`, at the next tool boundary | native, `priority: "later"` | `interrupt` control request | `--resume` | 2.1.327 for steer and native queue (provisional); older versions use the runner queue |
+| Codex (`codex`) | one `codex app-server` process across turns | `turn/steer`, at the next model call | runner queue after `turn/completed` | `turn/interrupt` | `thread/resume` | 0.99.0; older versions run one process per turn with the runner queue |
+| Antigravity (`antigravity`) | one `agy acp` process across turns | a second `session/prompt` | runner queue | `session/cancel` | `session/load` | agy 1.5.31 for steer; older versions queue steer requests |
+| Antigravity print mode (`agy`) | one print process per turn | no — queued | runner queue | stops the print process | conversation id on the next turn | — |
+
+See [docs/interactive-sessions.md](docs/interactive-sessions.md) for receipts,
+cancellation and the recorded transcripts.
 
 ### Chat and task attachments
 
@@ -296,11 +351,15 @@ driver.OnFinished += (runId, _) =>
     RunMetrics snapshot = metrics.Build();
     Console.WriteLine($"first output: {snapshot.TimeToFirstOutputMs / 1000.0:F1}s");
     Console.WriteLine($"output tokens/sec: {snapshot.AverageOutputTokensPerSec:F1}");
+    Console.WriteLine($"cache writes: {snapshot.TotalCacheWriteInputTokens}");
 };
 ```
 
 Metrics are reconstructed from the same `CliRunEvent` stream your UI or watchdog
 already consumes. The recorder does not poll the process or parse raw logs.
+Tokens written to the prompt cache (Claude `cache_creation_input_tokens`, Codex
+`cache_write_input_tokens`) are counted apart from `Input` and `Cached`, as
+`TurnMetrics.CacheWriteInputTokens` and `RunMetrics.TotalCacheWriteInputTokens`.
 
 ### Optional rendering package
 
@@ -333,6 +392,7 @@ src/CodingAgentRunner/
                                 BuiltInDescriptors, LaunchSpec, hardening, clean-context, log stores, Win32 spawner
   Metrics/                      RunMetrics / TurnMetrics / RunMetricsRecorder / UsageSummaryParser
   Quota/                        quota model, escalation cache, probe contract
+  Sessions/                     OpenSessionAsync sessions: Claude stream-json, Codex app-server, agy acp, one-shot fallback
 src/CodingAgentRunner.Rendering/  optional, opt-in: span/line model, link injection,
                                 Markdown/HTML rendering (depends on core; core does not depend on it)
 tests/CodingAgentRunner.Tests/  xUnit tests
