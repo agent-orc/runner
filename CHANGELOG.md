@@ -6,6 +6,8 @@ All notable changes to CodingAgentRunner are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-22
+
 ### Added
 
 - Claude Opus 5.6 (`claude-opus-5-6`) and Claude Sonnet 5.6 (`claude-sonnet-5-6`)
@@ -31,9 +33,6 @@ All notable changes to CodingAgentRunner are recorded here. The format follows
   time and keeps the event.
 - A Codex session turn reports the usage of all its model requests, not only the
   last one.
-
-### Fixed
-
 - A run always ends with its result or a clear error, and Stop ends it for good
   (CAR-47). An output line the adapter cannot read no longer stops the output
   reader of a one-shot run; later events, the result and the outcome still arrive.
