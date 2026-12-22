@@ -54,6 +54,27 @@ public class ClaudeEventAdapterToleranceTests
         Assert.False(rl.IsUsingOverage);
     }
 
+    [Theory]
+    [InlineData("1766422800")]
+    [InlineData("1766422800000")]       // milliseconds (CAR-48)
+    [InlineData("1766422800.5")]        // fractional seconds were read as 0
+    [InlineData("\"1766422800000\"")]   // milliseconds as a string
+    public void RateLimit_ResetInSecondsOrMilliseconds_IsTheSameMoment(string resetsAt)
+    {
+        var rl = Assert.IsType<CliRunEvent.RateLimitObserved>(Assert.Single(Map(
+            $$$"""{"type":"rate_limit_event","rate_limit_info":{"rateLimitType":"five_hour","status":"allowed","resetsAt":{{{resetsAt}}}}}""")));
+        Assert.Equal(1766422800L, rl.ResetsAt);
+    }
+
+    [Fact]
+    public void RateLimit_ResetBeyondTheCalendar_DegradesToZero()
+    {
+        var rl = Assert.IsType<CliRunEvent.RateLimitObserved>(Assert.Single(Map(
+            """{"type":"rate_limit_event","rate_limit_info":{"rateLimitType":"five_hour","resetsAt":1e300}}""")));
+        Assert.Equal(0L, rl.ResetsAt);
+        Assert.Equal("5-hour", rl.Window);
+    }
+
     [Fact]
     public void RateLimit_MissingOrUnreadableFields_DegradeToDefaultsNotToADroppedEvent()
     {

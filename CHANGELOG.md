@@ -14,6 +14,23 @@ All notable changes to CodingAgentRunner are recorded here. The format follows
   5.5 prices. They are now the newest Claude entries; they need Claude Code
   2.1.354 or later. The 5.5 models stay supported, and the `sonnet` and `opus`
   short-name mappings are unchanged.
+- Tokens written to the prompt cache are now counted. Claude's
+  `cache_creation_input_tokens` and Codex's `cache_write_input_tokens` appear as
+  `cache_write=` in the `TurnCompleted` usage summary, as `UsageTokens.CacheWrite`,
+  as `TurnMetrics.CacheWriteInputTokens` and as
+  `RunMetrics.TotalCacheWriteInputTokens`. `Input` and `Cached` keep their meaning.
+
+### Fixed
+
+- A `null` figure in the Claude usage endpoint reply no longer drops every quota
+  window. Only that figure is empty; the other windows stay. A `null` `expiresAt`
+  in `.credentials.json` is read as "no expiry" instead of a corrupt file.
+- A reset time in milliseconds or fractional seconds no longer makes
+  `QuotaService.Observe` throw or reads as 0. Reset times in seconds and in
+  milliseconds give the same moment; a value outside the calendar drops the reset
+  time and keeps the event.
+- A Codex session turn reports the usage of all its model requests, not only the
+  last one.
 
 ## [0.9.0] - 2026-12-19
 

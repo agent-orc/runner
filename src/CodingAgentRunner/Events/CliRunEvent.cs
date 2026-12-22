@@ -145,7 +145,8 @@ public abstract record CliRunEvent
     /// usage indicator, and <see cref="Quota.QuotaService.Observe"/> harvests it
     /// into the quota cache for free. <see cref="UsedPercent"/> is the precise
     /// utilization when the CLI reports one (Codex does; Claude's event carries
-    /// only status/reset), else null.
+    /// only status/reset), else null. <see cref="ResetsAt"/> is whole unix seconds
+    /// (the adapters fold millisecond and fractional values), 0 when unknown.
     /// </summary>
     public sealed record RateLimitObserved(
         string? Window,

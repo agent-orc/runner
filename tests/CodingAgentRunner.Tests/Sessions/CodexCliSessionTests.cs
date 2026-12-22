@@ -71,10 +71,53 @@ public sealed class CodexCliSessionTests
         Assert.Contains("CARSTEER", string.Concat(events.Seen.OfType<CliRunEvent.OutputDelta>().Select(delta => delta.Text)));
         Assert.Single(events.Seen.OfType<CliRunEvent.TurnStarted>());
         var completed = Assert.Single(events.Seen.OfType<CliRunEvent.TurnCompleted>());
-        Assert.NotNull(completed.UsageSummary);
+        // Three model requests in this turn; the summary is their sum, not the last one.
+        Assert.Equal("input=41510 cached=39484 output=85 reasoning=0 cache_write=0", completed.UsageSummary);
         Assert.True(events.Seen.IndexOf(delivered) < events.Seen.IndexOf(completed));
         Assert.False(cli.Launches.Reader.TryRead(out _));
     }
+
+    [Fact]
+    public void TurnUsageIsTheSumOfItsModelRequests()
+    {
+        // CAR-48: each tokenUsage/updated overwrote the turn usage with `last` (one request).
+        CliRunEvent.TurnCompleted? completed = null;
+        var turn = new CodexAppServerTurn("run", "thread", e => completed ??= e as CliRunEvent.TurnCompleted, CancellationToken.None);
+        turn.AcknowledgeStart("turn");
+
+        // The thread already used 1000/900/10 in an earlier turn; then three requests.
+        Update(total: (1000 + 100, 900 + 80, 10 + 5, 1), last: (100, 80, 5, 1));
+        Update(total: (1000 + 300, 900 + 250, 10 + 12, 3), last: (200, 170, 7, 2));
+        Update(total: (1000 + 600, 900 + 520, 10 + 20, 3), last: (300, 270, 8, 0));
+        turn.Read("turn/completed", Json("""{"threadId":"thread","turn":{"id":"turn","status":"completed"}}"""));
+
+        Assert.Equal("input=600 cached=520 output=20 reasoning=0 cache_write=3", completed!.UsageSummary);
+
+        void Update((int In, int Cached, int Out, int Write) total, (int In, int Cached, int Out, int Write) last) =>
+            turn.Read("thread/tokenUsage/updated", Json($$$"""
+                {"threadId":"thread","turnId":"turn","tokenUsage":{
+                  "total":{"inputTokens":{{{total.In}}},"cachedInputTokens":{{{total.Cached}}},"outputTokens":{{{total.Out}}},"reasoningOutputTokens":0,"cacheWriteInputTokens":{{{total.Write}}}},
+                  "last":{"inputTokens":{{{last.In}}},"cachedInputTokens":{{{last.Cached}}},"outputTokens":{{{last.Out}}},"reasoningOutputTokens":0,"cacheWriteInputTokens":{{{last.Write}}} } } }
+                """));
+    }
+
+    [Fact]
+    public void TurnUsageWithoutARunningTotalAddsUpEachRequest()
+    {
+        CliRunEvent.TurnCompleted? completed = null;
+        var turn = new CodexAppServerTurn("run", "thread", e => completed ??= e as CliRunEvent.TurnCompleted, CancellationToken.None);
+        turn.AcknowledgeStart("turn");
+
+        foreach (var n in new[] { 10, 20, 30 })
+            turn.Read("thread/tokenUsage/updated", Json($$$"""
+                {"threadId":"thread","turnId":"turn","tokenUsage":{"last":{"inputTokens":{{{n}}},"outputTokens":1 } } }
+                """));
+        turn.Read("turn/completed", Json("""{"threadId":"thread","turn":{"id":"turn","status":"completed"}}"""));
+
+        Assert.Equal("input=60 cached=0 output=3 reasoning=0 cache_write=0", completed!.UsageSummary);
+    }
+
+    private static JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();
 
     [Fact]
     public async Task QueueDrainsInOrderOnTheSameProcessAndThread()

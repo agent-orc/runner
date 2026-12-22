@@ -266,9 +266,8 @@ public sealed class QuotaService
         if (string.IsNullOrWhiteSpace(cli)) return false;
 
         var label = rl.Window ?? "rate-limit";
-        DateTime? reset = rl.ResetsAt > 0
-            ? DateTimeOffset.FromUnixTimeSeconds(rl.ResetsAt).UtcDateTime
-            : (DateTime?)null;
+        // Seconds or milliseconds; an unusable value drops the reset time, never the event.
+        var reset = UnixTimestamp.ToUtc(rl.ResetsAt);
 
         // Read-merge-write under the cache lock so a concurrent probe write is not lost
         // (and we don't lose the probe's windows). MERGE by window label — never discard

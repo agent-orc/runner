@@ -69,6 +69,7 @@ public sealed class RunMetricsRecorder
             OutputTokens = u.Output,
             CachedInputTokens = u.Cached,
             ReasoningOutputTokens = u.Reasoning,
+            CacheWriteInputTokens = u.CacheWrite,
             OutputTokensPerSec = tps,
         });
         _turnStart = null;
@@ -96,6 +97,7 @@ public sealed class RunMetricsRecorder
             TotalOutputTokens = totalOutput,
             TotalCachedInputTokens = _turns.Sum(t => t.CachedInputTokens),
             TotalReasoningOutputTokens = _turns.Sum(t => t.ReasoningOutputTokens),
+            TotalCacheWriteInputTokens = _turns.Sum(t => t.CacheWriteInputTokens),
             AverageOutputTokensPerSec = totalTurnSeconds > 0 ? totalOutput / totalTurnSeconds : 0,
             Outcome = _outcome,
         };

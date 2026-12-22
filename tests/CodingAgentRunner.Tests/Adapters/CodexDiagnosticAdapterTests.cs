@@ -96,6 +96,10 @@ public sealed class CodexDiagnosticAdapterTests
 
         var completed = Assert.IsType<CliRunEvent.TurnCompleted>(
             Assert.Single(CodexEventAdapter.Map("""{"type":"turn.completed","usage":{"input_tokens":12,"output_tokens":34}}""", "run-1").ToList()));
-        Assert.Equal("input=12 cached=0 output=34 reasoning=0", completed.UsageSummary);
+        Assert.Equal("input=12 cached=0 output=34 reasoning=0 cache_write=0", completed.UsageSummary);
+
+        var withCacheWrite = Assert.IsType<CliRunEvent.TurnCompleted>(Assert.Single(CodexEventAdapter.Map(
+            """{"type":"turn.completed","usage":{"input_tokens":12,"cached_input_tokens":3,"cache_write_input_tokens":7,"output_tokens":34}}""", "run-1").ToList()));
+        Assert.Equal("input=12 cached=3 output=34 reasoning=0 cache_write=7", withCacheWrite.UsageSummary);
     }
 }

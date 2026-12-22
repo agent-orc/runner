@@ -21,6 +21,9 @@ public sealed record TurnMetrics
     /// <summary>Reasoning output tokens this turn (Codex), 0 when not reported.</summary>
     public long ReasoningOutputTokens { get; init; }
 
+    /// <summary>Input tokens written to the prompt cache this turn (Claude, Codex), 0 when not reported.</summary>
+    public long CacheWriteInputTokens { get; init; }
+
     /// <summary>Output tokens per second (<see cref="OutputTokens"/> ÷ turn seconds); 0 for a zero-length turn.</summary>
     public double OutputTokensPerSec { get; init; }
 }
@@ -69,6 +72,9 @@ public sealed record RunMetrics
 
     /// <summary>Sum of reasoning output tokens across turns.</summary>
     public long TotalReasoningOutputTokens { get; init; }
+
+    /// <summary>Sum of input tokens written to the prompt cache across turns.</summary>
+    public long TotalCacheWriteInputTokens { get; init; }
 
     /// <summary>Output tokens ÷ total turn seconds across the run; 0 when there were no timed turns.</summary>
     public double AverageOutputTokensPerSec { get; init; }

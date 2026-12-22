@@ -11,7 +11,11 @@ internal sealed class CodexAppServerTurn(string runId, string threadId, Action<C
     private readonly HashSet<string> _streamedItems = new();
     private readonly TaskCompletionSource _steeringClosed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private string? _providerId;
-    private string? _usage;
+    // Thread totals before this turn's first model request, and the turn's own usage.
+    // A turn with tool calls makes several requests: tokenUsage.last is one request,
+    // tokenUsage.total is the thread's running sum, so the turn is total − baseline.
+    private CodexTokenCounts? _threadBaseline;
+    private CodexTokenCounts? _usage;
     private string? _error;
     private bool _started;
 
@@ -79,9 +83,7 @@ internal sealed class CodexAppServerTurn(string runId, string threadId, Action<C
                 evt = CodexEventAdapter.MapAppServerPlan(parameters, runId);
                 break;
             case "thread/tokenUsage/updated":
-                var usage = Property(Property(parameters, "tokenUsage"), "last");
-                if (usage.ValueKind == JsonValueKind.Object)
-                    _usage = CodexEventAdapter.FormatAppServerUsage(usage);
+                ReadUsage(Property(parameters, "tokenUsage"));
                 break;
             case "item/reasoning/summaryTextDelta":
             case "item/reasoning/textDelta":
@@ -133,9 +135,25 @@ internal sealed class CodexAppServerTurn(string runId, string threadId, Action<C
         {
             if (outcome == RunOutcome.Stopped)
                 reason = "interrupted";
-            publish(new CliRunEvent.TurnCompleted(_usage) { RunId = runId });
+            publish(new CliRunEvent.TurnCompleted(_usage?.Format()) { RunId = runId });
         }
         _completed.TrySetResult((outcome, reason));
+    }
+
+    private void ReadUsage(JsonElement tokenUsage)
+    {
+        var last = CodexEventAdapter.ReadAppServerUsage(Property(tokenUsage, "last"));
+        var total = CodexEventAdapter.ReadAppServerUsage(Property(tokenUsage, "total"));
+        if (total is { } t && (_threadBaseline is not null || last is not null))
+        {
+            _threadBaseline ??= t - last!.Value;
+            _usage = t - _threadBaseline.Value;
+        }
+        else if (last is { } l)
+        {
+            // No running total: add up the per-request figures.
+            _usage = (_usage ?? default) + l;
+        }
     }
 
     internal static RunOutcome? TerminalOutcome(string? status) => status switch

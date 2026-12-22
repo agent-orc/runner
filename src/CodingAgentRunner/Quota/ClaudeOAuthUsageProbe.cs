@@ -75,7 +75,7 @@ public sealed class ClaudeOAuthUsageProbe : IQuotaProbe
 
         if (string.IsNullOrWhiteSpace(token))
             return Error($"no OAuth access token in '{credentialsPath}' (API-key sign-ins have no subscription usage)");
-        if (expiresAtMs is { } exp && DateTimeOffset.FromUnixTimeMilliseconds(exp) <= DateTimeOffset.UtcNow)
+        if (expiresAtMs is { } exp && exp <= DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
             return Error("OAuth access token is expired — run `claude` once so the CLI refreshes it");
 
         using var request = new HttpRequestMessage(HttpMethod.Get, UsageEndpoint);
@@ -136,7 +136,7 @@ public sealed class ClaudeOAuthUsageProbe : IQuotaProbe
             return (null, null, null);
 
         var token = oauth.TryGetProperty("accessToken", out var at) && at.ValueKind == JsonValueKind.String ? at.GetString() : null;
-        long? expires = oauth.TryGetProperty("expiresAt", out var ea) && ea.TryGetInt64(out var e) ? e : null;
+        long? expires = oauth.TryGetProperty("expiresAt", out var ea) && ea.ValueKind == JsonValueKind.Number && ea.TryGetInt64(out var e) ? e : null;
 
         string? plan = oauth.TryGetProperty("subscriptionType", out var st) && st.ValueKind == JsonValueKind.String ? st.GetString() : null;
         if (oauth.TryGetProperty("rateLimitTier", out var rt) && rt.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(rt.GetString()))
@@ -177,7 +177,7 @@ public sealed class ClaudeOAuthUsageProbe : IQuotaProbe
                 windows.Add(new QuotaWindow
                 {
                     Label = label!,
-                    UsedPct = limit.TryGetProperty("percent", out var pct) && pct.TryGetDouble(out var p) ? p : null,
+                    UsedPct = limit.TryGetProperty("percent", out var pct) && pct.ValueKind == JsonValueKind.Number && pct.TryGetDouble(out var p) ? p : null,
                     Unit = "%",
                     ResetAt = ReadResetAt(limit),
                 });
@@ -200,7 +200,7 @@ public sealed class ClaudeOAuthUsageProbe : IQuotaProbe
         windows.Add(new QuotaWindow
         {
             Label = label,
-            UsedPct = el.TryGetProperty("utilization", out var u) && u.TryGetDouble(out var pct) ? pct : null,
+            UsedPct = el.TryGetProperty("utilization", out var u) && u.ValueKind == JsonValueKind.Number && u.TryGetDouble(out var pct) ? pct : null,
             Unit = "%",
             ResetAt = ReadResetAt(el),
         });

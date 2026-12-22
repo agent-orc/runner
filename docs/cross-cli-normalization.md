@@ -53,11 +53,22 @@ case by case:
    through shell commands. The same intent surfaces as a different frame.
 4. **Token vocabulary.** The cached-token field has several names —
    `cache_read_input_tokens` (Claude), `cached_input_tokens` (Codex), and `cache_read_tokens` (Antigravity).
-   Codex and Antigravity report reasoning-token counts. A usage parser
+   Codex and Antigravity report reasoning-token counts. Tokens written to the
+   prompt cache are `cache_creation_input_tokens` (Claude) and
+   `cache_write_input_tokens` / `cacheWriteInputTokens` (Codex); both adapters emit
+   them as `cache_write=` and they land in `UsageTokens.CacheWrite`, apart from
+   `Input` and `Cached`. A usage parser
    that knows one dialect silently drops tokens on the others.
    [`UsageSummaryParser`](../src/CodingAgentRunner/Metrics/UsageSummaryParser.cs)
-   folds all of them into one `UsageTokens`.
-5. **Text form.** Text is an array of blocks in one dialect and a bare string in
+   folds all of them into one `UsageTokens`. A Codex app-server turn can make
+   several model requests; its usage is the thread's running `total` at the end of
+   the turn minus the total before the turn's first request, not the `last`
+   request alone.
+5. **Reset-time units.** Claude's `rate_limit_event` `resetsAt` has appeared as
+   unix seconds, milliseconds, fractional seconds and ISO-8601 strings. Values
+   above 10^11 are read as milliseconds. `RateLimitObserved.ResetsAt` is always
+   whole unix seconds, and 0 when the value cannot be read.
+6. **Text form.** Text is an array of blocks in one dialect and a bare string in
    another; tool arguments are `input` here and `parameters` there.
 
 ## One closed vocabulary

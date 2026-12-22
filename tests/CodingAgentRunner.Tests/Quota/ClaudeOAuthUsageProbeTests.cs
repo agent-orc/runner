@@ -90,7 +90,54 @@ public class ClaudeOAuthUsageProbeTests : IDisposable
         Assert.Null(w.ResetAt);
     }
 
+    [Fact]
+    public void ParseUsage_a_null_value_drops_only_that_figure_and_keeps_every_window()
+    {
+        // CAR-48: TryGetDouble on a JSON null threw, and the whole reply became an error.
+        var snap = ClaudeOAuthUsageProbe.ParseUsage("""
+        {
+          "five_hour": { "utilization": 41.0, "resets_at": "2026-12-22T18:00:00+00:00" },
+          "seven_day": { "utilization": null, "resets_at": null },
+          "limits": [ { "kind": "weekly_scoped", "percent": null, "resets_at": null,
+                        "scope": { "model": { "display_name": "Fable" } } } ]
+        }
+        """, plan: "max");
+
+        Assert.Null(snap.Error);
+        Assert.Equal(new[] { "5-hour", "weekly", "weekly_scoped (Fable)" }, snap.Windows.Select(w => w.Label));
+        Assert.Equal(41.0, snap.Windows[0].UsedPct);
+        Assert.NotNull(snap.Windows[0].ResetAt);
+        Assert.Null(snap.Windows[1].UsedPct);
+        Assert.Null(snap.Windows[1].ResetAt);
+        Assert.Null(snap.Windows[2].UsedPct);
+    }
+
+    [Fact]
+    public async Task Probe_with_a_null_in_the_reply_reports_the_other_windows()
+    {
+        await File.WriteAllTextAsync(Path.Combine(_configDir, ".credentials.json"), CredentialsJson);
+        var handler = new StubHandler(HttpStatusCode.OK,
+            """{"five_hour":{"utilization":41.0,"resets_at":null},"seven_day":{"utilization":null,"resets_at":null}}""");
+
+        var snap = await new ClaudeOAuthUsageProbe(new HttpClient(handler), configDir: _configDir)
+            .ProbeAsync(CancellationToken.None);
+
+        Assert.Null(snap.Error);
+        Assert.Equal(2, snap.Windows.Count);
+        Assert.Equal(41.0, snap.Windows[0].UsedPct);
+    }
+
     // ── ReadCredentials ─────────────────────────────────────────────────
+
+    [Fact]
+    public void ReadCredentials_null_expiry_is_no_expiry_not_a_corrupt_file()
+    {
+        var (token, expiresAt, _) = ClaudeOAuthUsageProbe.ReadCredentials(
+            """{"claudeAiOauth":{"accessToken":"sk-ant-oat-test","expiresAt":null}}""");
+
+        Assert.Equal("sk-ant-oat-test", token);
+        Assert.Null(expiresAt);
+    }
 
     [Fact]
     public void ReadCredentials_extracts_token_expiry_and_plan()
@@ -204,6 +251,35 @@ public class RateLimitPercentHarvestTests
         var window = quota.GetCachedFor(CliTypes.Claude)!.Windows.Single();
         Assert.Equal(60, window.UsedPct);                       // not lowered by a percent-less event
         Assert.NotNull(window.ResetAt);                          // but the reset time was refreshed
+    }
+
+    [Theory]
+    [InlineData(1766422800L)]        // seconds
+    [InlineData(1766422800000L)]     // milliseconds (CAR-48: FromUnixTimeSeconds threw)
+    public void Observe_reads_seconds_and_milliseconds_as_the_same_moment(long resetsAt)
+    {
+        var quota = new QuotaService(probes: []);
+
+        Assert.True(quota.Observe(CliTypes.Claude, new CliRunEvent.RateLimitObserved(
+            "5-hour", "allowed", resetsAt, null, false) { RunId = "r1" }));
+
+        var window = Assert.Single(quota.GetCachedFor(CliTypes.Claude)!.Windows);
+        Assert.Equal(new DateTime(2025, 12, 22, 17, 0, 0, DateTimeKind.Utc), window.ResetAt);
+    }
+
+    [Theory]
+    [InlineData(long.MaxValue)]
+    [InlineData(-5L)]
+    public void Observe_with_an_unusable_reset_keeps_the_event_without_a_reset(long resetsAt)
+    {
+        var quota = new QuotaService(probes: []);
+
+        Assert.True(quota.Observe(CliTypes.Claude, new CliRunEvent.RateLimitObserved(
+            "5-hour", "allowed", resetsAt, null, false, UsedPercent: 30) { RunId = "r1" }));
+
+        var window = Assert.Single(quota.GetCachedFor(CliTypes.Claude)!.Windows);
+        Assert.Equal(30, window.UsedPct);
+        Assert.Null(window.ResetAt);
     }
 
     [Fact]

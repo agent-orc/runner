@@ -64,6 +64,31 @@ public class RunMetricsTests
         Assert.Equal(50d, m.AverageOutputTokensPerSec, 3);
     }
 
+    [Theory]
+    [InlineData("input=4 output=177 cache_read=7217 cache_write=39225", 39225)]
+    [InlineData("input=12 cached=3 output=34 reasoning=0 cache_write=7", 7)]
+    [InlineData("input=4 output=177 cache_read=7217", 0)]
+    public void UsageSummaryParser_ReadsCacheWritesIntoTheirOwnField(string summary, long cacheWrite)
+    {
+        var u = UsageSummaryParser.Parse(summary);
+        Assert.Equal(cacheWrite, u.CacheWrite);
+    }
+
+    [Fact]
+    public void Recorder_CarriesCacheWritesPerTurnAndInTheTotal()
+    {
+        var rec = new RunMetricsRecorder();
+        rec.Observe(new CliRunEvent.TurnCompleted("input=4 output=177 cache_read=7217 cache_write=39225") { RunId = "r", ObservedAt = T0 });
+        rec.Observe(new CliRunEvent.TurnCompleted("input=2 output=10 cache_read=46000 cache_write=100") { RunId = "r", ObservedAt = T0.AddSeconds(1) });
+
+        var m = rec.Build();
+
+        Assert.Equal(39225, m.Turns[0].CacheWriteInputTokens);
+        Assert.Equal(39325, m.TotalCacheWriteInputTokens);
+        Assert.Equal(6, m.TotalInputTokens);                    // Input keeps its meaning
+        Assert.Equal(53217, m.TotalCachedInputTokens);
+    }
+
     [Fact]
     public void Recorder_MultipleTurns_NumbersAndRollsUp()
     {

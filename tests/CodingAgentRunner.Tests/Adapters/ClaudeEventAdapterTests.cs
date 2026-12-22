@@ -1,6 +1,7 @@
 using System.Linq;
 using CodingAgentRunner.Adapters;
 using CodingAgentRunner.Events;
+using CodingAgentRunner.Metrics;
 using Xunit;
 
 namespace CodingAgentRunner.Tests.Adapters;
@@ -93,6 +94,23 @@ public class ClaudeEventAdapterTests
         var completed = Assert.IsType<CliRunEvent.TurnCompleted>(evt);
         Assert.Contains("input=10", completed.UsageSummary);
         Assert.Contains("output=20", completed.UsageSummary);
+    }
+
+    [Fact]
+    public void RecordedResult_ReportsTheTokensWrittenToTheCache()
+    {
+        // CAR-48: cache_creation_input_tokens (39,225 of 46,446 prompt tokens here) was dropped.
+        var line = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "fixtures", "claude", "steer.recorded.jsonl"))
+            .Select(l => System.Text.Json.Nodes.JsonNode.Parse(l)!["msg"])
+            .Single(m => (string?)m?["type"] == "result")!.ToJsonString();
+
+        var completed = Assert.IsType<CliRunEvent.TurnCompleted>(Assert.Single(Map(line)));
+
+        Assert.Equal("input=4 output=177 cache_read=7217 cache_write=39225", completed.UsageSummary);
+        var tokens = UsageSummaryParser.Parse(completed.UsageSummary);
+        Assert.Equal(39225, tokens.CacheWrite);
+        Assert.Equal(7217, tokens.Cached);
+        Assert.Equal(4, tokens.Input);
     }
 
     [Fact]

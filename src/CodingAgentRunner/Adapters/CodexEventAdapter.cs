@@ -209,8 +209,11 @@ public static class CodexEventAdapter
             ? new CliRunEvent.PlanUpdated("codex/update_plan", items) { RunId = runId }
             : null;
 
-    internal static string FormatAppServerUsage(JsonElement usage) =>
-        FormatUsage(usage, "inputTokens", "cachedInputTokens", "outputTokens", "reasoningOutputTokens");
+    /// <summary>Token counts of one app-server <c>tokenUsage.last</c> or <c>tokenUsage.total</c> object; null when it is not an object.</summary>
+    internal static CodexTokenCounts? ReadAppServerUsage(JsonElement usage) =>
+        usage.ValueKind == JsonValueKind.Object
+            ? ReadUsage(usage, "inputTokens", "cachedInputTokens", "outputTokens", "reasoningOutputTokens", "cacheWriteInputTokens")
+            : null;
 
     /// <summary>
     /// Recognise Codex stderr warnings that should surface as typed diagnostics
@@ -405,7 +408,7 @@ public static class CodexEventAdapter
             double? usedPercent = window.TryGetProperty("used_percent", out var up)
                 && up.ValueKind == JsonValueKind.Number && up.TryGetDouble(out var pct) ? pct : null;
             var resetsAt = window.TryGetProperty("resets_at", out var ra)
-                && ra.ValueKind == JsonValueKind.Number && ra.TryGetInt64(out var reset) ? reset : 0L;
+                && ra.ValueKind == JsonValueKind.Number && ra.TryGetDouble(out var reset) ? Quota.UnixTimestamp.ToSeconds(reset) : 0L;
 
             windows.Add((Quota.CodexSessionLogProbe.WindowLabel(minutes, property), usedPercent, resetsAt));
         }
@@ -428,12 +431,14 @@ public static class CodexEventAdapter
         }
     }
 
-    private static string FormatUsage(JsonElement usage, string input = "input_tokens", string cached = "cached_input_tokens",
-        string output = "output_tokens", string reasoning = "reasoning_output_tokens")
+    private static string FormatUsage(JsonElement usage) =>
+        ReadUsage(usage, "input_tokens", "cached_input_tokens", "output_tokens", "reasoning_output_tokens", "cache_write_input_tokens").Format();
+
+    private static CodexTokenCounts ReadUsage(JsonElement usage, string input, string cached, string output, string reasoning, string cacheWrite)
     {
         long Read(string key) => usage.TryGetProperty(key, out var value)
             && value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var count) ? count : 0;
-        return $"input={Read(input)} cached={Read(cached)} output={Read(output)} reasoning={Read(reasoning)}";
+        return new CodexTokenCounts(Read(input), Read(cached), Read(output), Read(reasoning), Read(cacheWrite));
     }
 
     private static string? Truncate(string? s, int max)
@@ -441,4 +446,17 @@ public static class CodexEventAdapter
         if (string.IsNullOrEmpty(s)) return s;
         return s!.Length <= max ? s : s[..max];
     }
+}
+
+/// <summary>Codex token counts in the order of the usage summary it publishes on <c>TurnCompleted</c>.</summary>
+internal readonly record struct CodexTokenCounts(long Input, long Cached, long Output, long Reasoning, long CacheWrite)
+{
+    public static CodexTokenCounts operator +(CodexTokenCounts a, CodexTokenCounts b) =>
+        new(a.Input + b.Input, a.Cached + b.Cached, a.Output + b.Output, a.Reasoning + b.Reasoning, a.CacheWrite + b.CacheWrite);
+
+    public static CodexTokenCounts operator -(CodexTokenCounts a, CodexTokenCounts b) =>
+        new(a.Input - b.Input, a.Cached - b.Cached, a.Output - b.Output, a.Reasoning - b.Reasoning, a.CacheWrite - b.CacheWrite);
+
+    /// <summary>The summary <see cref="Metrics.UsageSummaryParser"/> reads.</summary>
+    public string Format() => $"input={Input} cached={Cached} output={Output} reasoning={Reasoning} cache_write={CacheWrite}";
 }

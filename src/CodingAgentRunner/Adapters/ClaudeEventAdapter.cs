@@ -286,10 +286,9 @@ public static class ClaudeEventAdapter
 
     private static string FormatUsage(JsonElement usage)
     {
-        var input = usage.TryGetProperty("input_tokens", out var i) && i.TryGetInt64(out var iv) ? iv : 0;
-        var output = usage.TryGetProperty("output_tokens", out var o) && o.TryGetInt64(out var ov) ? ov : 0;
-        var cacheRead = usage.TryGetProperty("cache_read_input_tokens", out var cr) && cr.TryGetInt64(out var crv) ? crv : 0;
-        return $"input={input} output={output} cache_read={cacheRead}";
+        long Read(string key) => usage.TryGetProperty(key, out var value)
+            && value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var count) ? count : 0;
+        return $"input={Read("input_tokens")} output={Read("output_tokens")} cache_read={Read("cache_read_input_tokens")} cache_write={Read("cache_creation_input_tokens")}";
     }
 
     private static string Truncate(string s, int max)
@@ -341,13 +340,15 @@ public static class ClaudeEventAdapter
         foreach (var name in names)
         {
             if (!parent.TryGetProperty(name, out var value)) continue;
-            if (value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var number))
-                return number;
+            // Seconds, milliseconds and fractional seconds have all been seen;
+            // UnixTimestamp folds them to whole seconds (0 when out of range).
+            if (value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number))
+                return Quota.UnixTimestamp.ToSeconds(number);
             if (value.ValueKind != JsonValueKind.String) continue;
             var raw = value.GetString();
-            if (long.TryParse(raw, System.Globalization.NumberStyles.Integer,
+            if (double.TryParse(raw, System.Globalization.NumberStyles.Float,
                     System.Globalization.CultureInfo.InvariantCulture, out number))
-                return number;
+                return Quota.UnixTimestamp.ToSeconds(number);
             if (DateTimeOffset.TryParse(raw, System.Globalization.CultureInfo.InvariantCulture,
                     System.Globalization.DateTimeStyles.AssumeUniversal, out var timestamp))
                 return timestamp.ToUnixTimeSeconds();
