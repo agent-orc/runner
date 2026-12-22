@@ -57,6 +57,11 @@ observation) and `RunStopReason` (the resulting deliberate stop) — so a fatal
 | Scenario | Handling |
 |---|---|
 | **User stop** | `Stop(runId, UserStop)` → kill the process tree → `stopped`. |
+| **Stop during the start** | A `Stop` that arrives before the process exists (attachments, pre-spawn health check) is recorded and applied right after the spawn → `stopped`. |
+| **Stop during a quota wait** | `Stop` or `Forget` cancels the wait → `RunEnded(Stopped)` with the given reason; the CLI is not started again. |
+| **Same run id twice** | A start whose id is still starting, running or waiting is refused with an "already in flight" error, so one id never owns two processes. |
+| **Unreadable output line** | A line the adapter cannot read gives no typed events and is logged; the reader continues, so later events, the result and the outcome still arrive. |
+| **Throwing subscriber** | Each `OnRunEvent`/`OnOutput`/`OnStarted`/`OnFinished` subscriber is called on its own; one that throws is logged and the others, including `StreamAsync`, still receive the event. |
 | **Cancellation** | The `CancellationToken` fires → tree kill → `stopped`/`Cancelled`. |
 | **Silence / hang** | A watchdog tracks the last-streamed clock; past the *hung* threshold it stops the run (`Watchdog`). |
 | **Clean finish** | The CLI emits its completion signal and exits `0` → `completed` (no scraping; see [why-windows-hardening](why-windows-hardening.md)). |

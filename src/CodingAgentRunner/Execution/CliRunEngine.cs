@@ -43,6 +43,8 @@ internal sealed class CliRunEngine : ICliDriver
     // A restart after a quota wait appends to the existing log instead of erasing
     // the first attempt's diagnostic output.
     private readonly ConcurrentDictionary<string, byte> _quotaRestarts = new();
+    // Run ids between the start of StartCoreAsync and their registration in _processes.
+    private readonly ConcurrentDictionary<string, StartReservation> _starting = new();
 
     /// <summary>Consumer configuration (paths, git-guard, hardening).</summary>
     private CliOptions Options { get; }
@@ -130,8 +132,22 @@ internal sealed class CliRunEngine : ICliDriver
             session.Observe(evt);
             return;
         }
-        try { OnRunEvent?.Invoke(runId, evt); }
-        catch (Exception ex) { Logger.LogWarning(ex, "OnRunEvent subscriber threw for {RunId}", runId); }
+        Raise(OnRunEvent, runId, evt, nameof(OnRunEvent));
+    }
+
+    /// <summary>
+    /// Call each subscriber on its own, so one that throws neither hides the event from
+    /// the subscribers after it (the StreamAsync funnel, quota wiring, the UI) nor
+    /// reaches the engine.
+    /// </summary>
+    private void Raise<T>(Action<string, T>? handlers, string runId, T arg, string eventName)
+    {
+        if (handlers is null) return;
+        foreach (var handler in handlers.GetInvocationList())
+        {
+            try { ((Action<string, T>)handler)(runId, arg); }
+            catch (Exception ex) { Logger.LogWarning(ex, "{Event} subscriber threw for {RunId}", eventName, runId); }
+        }
     }
 
     /// <inheritdoc />
@@ -359,7 +375,8 @@ internal sealed class CliRunEngine : ICliDriver
     }
 
     private async Task<(CliRunInfo? Run, string? Error)> StartCoreAsync(
-        CliRunRequest request, CancellationToken ct, SessionProcessRun? session = null)
+        CliRunRequest request, CancellationToken ct, SessionProcessRun? session = null,
+        StartReservation? reserved = null)
     {
         ArgumentNullException.ThrowIfNull(request);
 
@@ -370,13 +387,35 @@ internal sealed class CliRunEngine : ICliDriver
         if (LaunchOptionsError(request) is { } launchError)
             return (null, launchError);
 
-        if (_processes.TryGetValue(request.RunId, out var existing))
+        // Reserve the id before the first await: two overlapping starts would otherwise
+        // both pass the check below and spawn two children under one id.
+        // A quota restart arrives with the id already reserved.
+        var reservation = reserved ?? new StartReservation();
+        if (reserved is null && !_starting.TryAdd(request.RunId, reservation))
+            return (null, $"{CliType} run already in flight for '{request.RunId}'");
+        try
         {
-            if (!SafeHasExited(existing.Process))
-                return (null, $"{CliType} run already in flight for '{request.RunId}'");
-            _processes.TryRemove(request.RunId, out _);
-        }
+            if (_processes.TryGetValue(request.RunId, out var existing))
+            {
+                // A run in a quota wait has no live process but is still in flight.
+                if (!SafeHasExited(existing.Process) || existing.Execution.Status == "waiting")
+                    return (null, $"{CliType} run already in flight for '{request.RunId}'");
+                _processes.TryRemove(request.RunId, out _);
+            }
 
+            return await StartReservedAsync(request, reservation, ct, session).ConfigureAwait(false);
+        }
+        finally
+        {
+            // LaunchAsync releases the id once the run is registered; this covers every
+            // early return and exception. Removing by value leaves a later reservation alone.
+            _starting.TryRemove(new KeyValuePair<string, StartReservation>(request.RunId, reservation));
+        }
+    }
+
+    private async Task<(CliRunInfo? Run, string? Error)> StartReservedAsync(
+        CliRunRequest request, StartReservation reservation, CancellationToken ct, SessionProcessRun? session)
+    {
         var (preparedAttachments, attachmentError) = await PrepareAttachmentsAsync(request, ct)
             .ConfigureAwait(false);
         if (attachmentError is not null)
@@ -415,7 +454,7 @@ internal sealed class CliRunEngine : ICliDriver
         try
         {
             return await LaunchAsync(request, launchRequest, preparedAttachments.Files, subagents,
-                sessionLogDir, session, ct).ConfigureAwait(false);
+                sessionLogDir, session, reservation, ct).ConfigureAwait(false);
         }
         catch when (session is not null)
         {
@@ -426,7 +465,8 @@ internal sealed class CliRunEngine : ICliDriver
 
     private async Task<(CliRunInfo? Run, string? Error)> LaunchAsync(
         CliRunRequest request, CliRunRequest launchRequest, IReadOnlyList<ResolvedAttachment> attachments,
-        SubagentMaterialization? subagents, string? sessionLogDir, SessionProcessRun? session, CancellationToken ct)
+        SubagentMaterialization? subagents, string? sessionLogDir, SessionProcessRun? session,
+        StartReservation reservation, CancellationToken ct)
     {
         var health = await EnsureHealthyAsync(ct).ConfigureAwait(false);
         if (!health.IsHealthy)
@@ -551,11 +591,14 @@ internal sealed class CliRunEngine : ICliDriver
             catch (Exception ex) { Logger.LogWarning(ex, "Failed to reset output log dir {Path}", logDir); }
         }
         _processes[request.RunId] = info;
+        // From here Stop finds the run in _processes; a stop requested during the
+        // start is applied once the run is fully wired below.
+        var pendingStop = reservation.HandOff();
+        _starting.TryRemove(new KeyValuePair<string, StartReservation>(request.RunId, reservation));
 
         if (session is null)
         {
-            try { OnStarted?.Invoke(request.RunId, run); }
-            catch (Exception ex) { Logger.LogWarning(ex, "OnStarted subscriber threw for {RunId}", request.RunId); }
+            Raise(OnStarted, request.RunId, run, nameof(OnStarted));
         }
         RaiseRunEvent(request.RunId, new CliRunEvent.RunStarted(run.ProcessId, CliType, model) { RunId = request.RunId }, session);
 
@@ -573,13 +616,19 @@ internal sealed class CliRunEngine : ICliDriver
         lock (info.OutputBuffer) info.OutputBuffer.Add(startedLine);
         info.OutputLog.Append(startedLine);
         if (session is null)
-            try { OnOutput?.Invoke(request.RunId, startedLine); } catch { }
+            Raise(OnOutput, request.RunId, startedLine, nameof(OnOutput));
 
         // Keep the pipes open on cancellation so an interrupt result can be observed.
         var readToken = info.InterruptResult is null && session is null ? ct : CancellationToken.None;
         info.StdoutReadTask = ReadStreamAsync(request.RunId, child.Stdout, "stdout", info, readToken);
         info.StderrReadTask = ReadStreamAsync(request.RunId, child.Stderr, "stderr", info, readToken);
         _ = MonitorProcessAsync(request.RunId, process, info, ct, launchRequest.Prompt);
+
+        if (pendingStop is { } stopReason)
+        {
+            Logger.LogInformation("Applying a stop requested during the start of {Cli} {RunId}", CliType, request.RunId);
+            Stop(request.RunId, stopReason);
+        }
 
         return (run, null);
     }
@@ -596,92 +645,102 @@ internal sealed class CliRunEngine : ICliDriver
                 var line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
                 if (line == null) break;
 
-                var raw = new CliOutputLine { Timestamp = DateTime.UtcNow, Stream = stream, Text = line };
-
-                var silence = Math.Max(0, (DateTime.UtcNow - info.LastStreamedAt).TotalSeconds);
-                info.OutputLog.Append(raw);
-                info.LastStreamedAt = DateTime.UtcNow;
-
-                if (info.Session?.Claude is { } claude)
-                {
-                    if (streamKind == CliStreamKind.Stdout)
-                        claude.Read(raw.Text);
-                    continue;
-                }
-
-                // Interrupt classification — the genuinely new lib behaviour. The library
-                // recognises a stop condition in the raw line (env blocker / quota / ...)
-                // and emits a typed CliRunEvent.Interrupt. The consumer keeps Stop()
-                // authority; the engine never self-stops. Latched once per run so a
-                // repeated blocker line yields a single event. Runs on every stream
-                // (blockers often surface on stderr).
-                if (!info.InterruptLatched)
-                {
-                    var verdict = _descriptor.InterruptClassifier.Classify(
-                        raw.Text, new InterruptContext(runId, info.Phase, silence, _descriptor.CliType));
-                    if (verdict is not null && info.TryLatchInterrupt())
-                    {
-                        var interruptEvt = verdict.ToEvent(runId);
-                        info.Phase = RunPhaseTransitions.Apply(info.Phase, interruptEvt);
-                        RaiseRunEvent(runId, interruptEvt, info.Session);
-                        if (verdict.Kind == InterruptReason.QuotaExhausted)
-                            TryBeginQuotaWait(runId, info, verdict.Detail);
-                    }
-                }
-
-                // Some adapters intentionally reduce a provider error frame to a
-                // short subtype. Inspect the raw frame as well, but only while this
-                // opt-in policy is enabled, so disabled behavior remains unchanged.
-                if (Options.WaitOnQuota.Enabled
-                    && !info.InterruptLatched
-                    && QuotaWaitPolicy.IsQuotaLimitFailure(raw.Text)
-                    && info.TryLatchInterrupt())
-                {
-                    const string detail = "CLI reported that its quota limit was reached";
-                    RaiseRunEvent(runId, new CliRunEvent.Interrupt(
-                        InterruptReason.QuotaExhausted, detail, IsFatal: true) { RunId = runId }, info.Session);
-                    TryBeginQuotaWait(runId, info, detail);
-                }
-
-                IEnumerable<CliRunEvent>? events = null;
-                try { events = info.Parse(raw.Text, runId, streamKind); }
-                catch (Exception ex) { Logger.LogWarning(ex, "descriptor.Parse threw for {RunId}; skipping typed events for this line", runId); }
-                if (events != null)
-                    foreach (var evt in events)
-                    {
-                        if (evt is CliRunEvent.TurnFailed tf) info.LastFailureReason = tf.Reason;
-                        if (evt is CliRunEvent.TurnCompleted or CliRunEvent.TurnFailed
-                            or CliRunEvent.Interrupt { Reason: InterruptReason.TurnInterrupted })
-                            info.InterruptResult?.TrySetResult();
-                        info.Phase = RunPhaseTransitions.Apply(info.Phase, evt);
-                        RaiseRunEvent(runId, evt, info.Session);
-                        if (evt is CliRunEvent.TurnFailed failed
-                            && Options.WaitOnQuota.Enabled
-                            && QuotaWaitPolicy.IsQuotaLimitFailure(failed.Reason)
-                            && info.TryLatchInterrupt())
-                        {
-                            RaiseRunEvent(runId, new CliRunEvent.Interrupt(
-                                InterruptReason.QuotaExhausted, failed.Reason, IsFatal: true) { RunId = runId }, info.Session);
-                            TryBeginQuotaWait(runId, info, failed.Reason);
-                        }
-                    }
-
-                lock (info.OutputBuffer)
-                {
-                    info.OutputBuffer.Add(raw);
-                    while (info.OutputBuffer.Count > 5000) info.OutputBuffer.RemoveAt(0);
-                }
-                if (info.Session is null)
-                {
-                    try { OnOutput?.Invoke(runId, raw); }
-                    catch (Exception ex) { Logger.LogWarning(ex, "OnOutput subscriber threw for {RunId}", runId); }
-                }
+                // One line that cannot be handled must never end the reader: a stopped
+                // reader loses every later event and blocks the child on a full pipe.
+                try { HandleLine(runId, line, stream, streamKind, info); }
+                catch (Exception ex) { Logger.LogWarning(ex, "Handling a {Stream} line threw for {Cli} {RunId}; continuing with the next line", stream, CliType, runId); }
             }
         }
         catch (OperationCanceledException) { /* shutting down */ }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Error reading {Stream} for {Cli} {RunId}", stream, CliType, runId);
+        }
+    }
+
+    private void HandleLine(string runId, string line, string stream, CliStreamKind streamKind, ProcInfo info)
+    {
+        var raw = new CliOutputLine { Timestamp = DateTime.UtcNow, Stream = stream, Text = line };
+
+        var silence = Math.Max(0, (DateTime.UtcNow - info.LastStreamedAt).TotalSeconds);
+        info.OutputLog.Append(raw);
+        info.LastStreamedAt = DateTime.UtcNow;
+
+        if (info.Session?.Claude is { } claude)
+        {
+            if (streamKind == CliStreamKind.Stdout)
+                claude.Read(raw.Text);
+            return;
+        }
+
+        // Interrupt classification — the genuinely new lib behaviour. The library
+        // recognises a stop condition in the raw line (env blocker / quota / ...)
+        // and emits a typed CliRunEvent.Interrupt. The consumer keeps Stop()
+        // authority; the engine never self-stops. Latched once per run so a
+        // repeated blocker line yields a single event. Runs on every stream
+        // (blockers often surface on stderr).
+        if (!info.InterruptLatched)
+        {
+            var verdict = _descriptor.InterruptClassifier.Classify(
+                raw.Text, new InterruptContext(runId, info.Phase, silence, _descriptor.CliType));
+            if (verdict is not null && info.TryLatchInterrupt())
+            {
+                var interruptEvt = verdict.ToEvent(runId);
+                info.Phase = RunPhaseTransitions.Apply(info.Phase, interruptEvt);
+                RaiseRunEvent(runId, interruptEvt, info.Session);
+                if (verdict.Kind == InterruptReason.QuotaExhausted)
+                    TryBeginQuotaWait(runId, info, verdict.Detail);
+            }
+        }
+
+        // Some adapters intentionally reduce a provider error frame to a
+        // short subtype. Inspect the raw frame as well, but only while this
+        // opt-in policy is enabled, so disabled behavior remains unchanged.
+        if (Options.WaitOnQuota.Enabled
+            && !info.InterruptLatched
+            && QuotaWaitPolicy.IsQuotaLimitFailure(raw.Text)
+            && info.TryLatchInterrupt())
+        {
+            const string detail = "CLI reported that its quota limit was reached";
+            RaiseRunEvent(runId, new CliRunEvent.Interrupt(
+                InterruptReason.QuotaExhausted, detail, IsFatal: true) { RunId = runId }, info.Session);
+            TryBeginQuotaWait(runId, info, detail);
+        }
+
+        // The built-in adapters return lazy iterators that only run while they are
+        // enumerated, so the events are taken here, inside the guard. A frame the
+        // adapter cannot read yields no typed events; the line itself is kept below.
+        List<CliRunEvent>? events = null;
+        try { events = info.Parse(raw.Text, runId, streamKind)?.ToList(); }
+        catch (Exception ex) { Logger.LogWarning(ex, "descriptor.Parse threw for {RunId}; skipping typed events for this line", runId); }
+        if (events != null)
+            foreach (var evt in events)
+            {
+                if (evt is CliRunEvent.TurnFailed tf) info.LastFailureReason = tf.Reason;
+                if (evt is CliRunEvent.TurnCompleted or CliRunEvent.TurnFailed
+                    or CliRunEvent.Interrupt { Reason: InterruptReason.TurnInterrupted })
+                    info.InterruptResult?.TrySetResult();
+                info.Phase = RunPhaseTransitions.Apply(info.Phase, evt);
+                RaiseRunEvent(runId, evt, info.Session);
+                if (evt is CliRunEvent.TurnFailed failed
+                    && Options.WaitOnQuota.Enabled
+                    && QuotaWaitPolicy.IsQuotaLimitFailure(failed.Reason)
+                    && info.TryLatchInterrupt())
+                {
+                    RaiseRunEvent(runId, new CliRunEvent.Interrupt(
+                        InterruptReason.QuotaExhausted, failed.Reason, IsFatal: true) { RunId = runId }, info.Session);
+                    TryBeginQuotaWait(runId, info, failed.Reason);
+                }
+            }
+
+        lock (info.OutputBuffer)
+        {
+            info.OutputBuffer.Add(raw);
+            while (info.OutputBuffer.Count > 5000) info.OutputBuffer.RemoveAt(0);
+        }
+        if (info.Session is null)
+        {
+            Raise(OnOutput, runId, raw, nameof(OnOutput));
         }
     }
 
@@ -726,6 +785,21 @@ internal sealed class CliRunEngine : ICliDriver
         var restarted = false;
         using var writerLifetime = session?.Claude is null ? null : CancellationTokenSource.CreateLinkedTokenSource(ct);
         var writer = session?.Claude?.WriteAsync(prompt, info.ChildStdin!, writerLifetime!.Token);
+
+        // A stop during a quota wait ends the run; the CLI is not started again.
+        void EndStoppedDuringQuotaWait()
+        {
+            info.Execution = info.Execution with { Status = "stopped" };
+            var stopReason = info.QuotaWaitStopReason ?? session?.StopReason() ?? RunStopReason.Cancelled;
+            RaiseRunEvent(runId, new CliRunEvent.RunEnded(
+                RunOutcome.Stopped, stopReason.ToString(), null, 0) { RunId = runId }, session);
+            ReleaseWorkspaceDefinitions(info);
+            if (session is null)
+                Raise(OnFinished, runId, info.Execution, nameof(OnFinished));
+            try { info.OutputLog?.Dispose(); } catch { }
+            ReleasePerRunWorkspaceState(info);
+        }
+
         try
         {
             try { await process.WaitForExitAsync(ct).ConfigureAwait(false); }
@@ -755,40 +829,64 @@ internal sealed class CliRunEngine : ICliDriver
                 var delay = resetAt.Value - Options.WaitOnQuota.TimeProvider.GetUtcNow().UtcDateTime;
                 try
                 {
+                    using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct, info.QuotaWaitCancelled);
                     if (delay > TimeSpan.Zero)
                     {
                         if (Options.WaitOnQuota.DelayAsync is { } delayAsync)
-                            await delayAsync(delay, ct).ConfigureAwait(false);
+                            await delayAsync(delay, wait.Token).ConfigureAwait(false);
                         else
-                            await Task.Delay(delay, Options.WaitOnQuota.TimeProvider, ct).ConfigureAwait(false);
+                            await Task.Delay(delay, Options.WaitOnQuota.TimeProvider, wait.Token).ConfigureAwait(false);
                     }
+                    // A stop before the wait began, or one the delay did not observe.
+                    wait.Token.ThrowIfCancellationRequested();
                 }
                 catch (OperationCanceledException)
                 {
-                    info.Execution = info.Execution with { Status = "stopped" };
-                    RaiseRunEvent(runId, new CliRunEvent.RunEnded(
-                        RunOutcome.Stopped, (session?.StopReason() ?? RunStopReason.Cancelled).ToString(),
-                        null, 0) { RunId = runId }, session);
-                    ReleaseWorkspaceDefinitions(info);
-                    if (session is null)
-                        try { OnFinished?.Invoke(runId, info.Execution); } catch { }
-                    try { info.OutputLog?.Dispose(); } catch { }
-                    ReleasePerRunWorkspaceState(info);
+                    EndStoppedDuringQuotaWait();
                     return;
                 }
 
-                try { info.OutputLog?.Dispose(); } catch { }
-                ReleasePerRunWorkspaceState(info);
-                _processes.TryRemove(runId, out _);
-                ReleaseSessionChild(info);
-                RaiseRunEvent(runId, new CliRunEvent.QuotaWaitEnded(resetAt.Value) { RunId = runId }, session);
-                Logger.LogInformation("QuotaWaitEnded for {Cli} {RunId}; restarting the request", CliType, runId);
-                _quotaRestarts[runId] = 0;
-                var (_, restartError) = await StartCoreAsync(info.Request, ct, session).ConfigureAwait(false);
-                if (restartError is null)
+                // Reserve the id for the restart before the waiting entry goes away, so
+                // a Stop in between reaches either this run or the restart's reservation.
+                var restart = new StartReservation();
+                string? restartError;
+                if (!_starting.TryAdd(runId, restart))
                 {
-                    restarted = true;
-                    return;
+                    // Only a start that the waiting entry refuses can hold the id here.
+                    restartError = $"{CliType} run already in flight for '{runId}'";
+                }
+                else
+                {
+                    _processes.TryRemove(runId, out _);
+                    if (info.QuotaWaitStopReason is not null)
+                    {
+                        _starting.TryRemove(new KeyValuePair<string, StartReservation>(runId, restart));
+                        _processes.TryAdd(runId, info);
+                        EndStoppedDuringQuotaWait();
+                        return;
+                    }
+                    // A Stop that found this run just before it was removed is forwarded
+                    // to the restart.
+                    using var forwardStop = info.QuotaWaitCancelled.Register(() =>
+                    {
+                        var reason = info.QuotaWaitStopReason ?? RunStopReason.UserStop;
+                        if (!restart.TryRequestStop(reason)) Stop(runId, reason);
+                    });
+
+                    try { info.OutputLog?.Dispose(); } catch { }
+                    ReleasePerRunWorkspaceState(info);
+                    ReleaseSessionChild(info);
+                    RaiseRunEvent(runId, new CliRunEvent.QuotaWaitEnded(resetAt.Value) { RunId = runId }, session);
+                    Logger.LogInformation("QuotaWaitEnded for {Cli} {RunId}; restarting the request", CliType, runId);
+                    _quotaRestarts[runId] = 0;
+                    (_, restartError) = await StartCoreAsync(info.Request, ct, session, restart).ConfigureAwait(false);
+                    // StartCoreAsync releases the reservation, except on its validation returns.
+                    _starting.TryRemove(new KeyValuePair<string, StartReservation>(runId, restart));
+                    if (restartError is null)
+                    {
+                        restarted = true;
+                        return;
+                    }
                 }
 
                 _quotaRestarts.TryRemove(runId, out _);
@@ -798,7 +896,7 @@ internal sealed class CliRunEngine : ICliDriver
                 info.Execution = info.Execution with { Status = "failed" };
                 ReleaseWorkspaceDefinitions(info);
                 if (session is null)
-                    try { OnFinished?.Invoke(runId, info.Execution); } catch { }
+                    Raise(OnFinished, runId, info.Execution, nameof(OnFinished));
                 return;
             }
 
@@ -828,8 +926,7 @@ internal sealed class CliRunEngine : ICliDriver
             ReleaseWorkspaceDefinitions(info);
             if (session is null)
             {
-                try { OnFinished?.Invoke(runId, info.Execution); }
-                catch (Exception ex) { Logger.LogWarning(ex, "OnFinished subscriber threw for {RunId}", runId); }
+                Raise(OnFinished, runId, info.Execution, nameof(OnFinished));
             }
 
             try { info.OutputLog?.Dispose(); } catch { }
@@ -951,7 +1048,27 @@ internal sealed class CliRunEngine : ICliDriver
     /// <inheritdoc />
     public bool Stop(string runId, RunStopReason reason = RunStopReason.UserStop)
     {
-        if (!_processes.TryGetValue(runId, out var info)) return false;
+        if (!_processes.TryGetValue(runId, out var info))
+        {
+            // A run between its start and its registration has no process yet; the
+            // stop is recorded and applied right after the spawn.
+            if (_starting.TryGetValue(runId, out var reservation) && reservation.TryRequestStop(reason))
+            {
+                Logger.LogInformation("Stop requested for {Cli} {RunId} while it starts (reason={Reason})", CliType, runId, reason);
+                return true;
+            }
+            // The reservation was handed off in between: the run is registered now.
+            if (!_processes.TryGetValue(runId, out info)) return false;
+        }
+
+        // The engine's own stop before a quota wait must not end the wait; any other
+        // stop ends the run for good, also when it lands during the wait.
+        if (reason != RunStopReason.QuotaResetWait)
+        {
+            // Cancelling runs the wait's token callbacks, which include host code.
+            try { info.CancelQuotaWait(reason); }
+            catch (Exception ex) { Logger.LogWarning(ex, "Cancelling the quota wait threw for {Cli} {RunId}", CliType, runId); }
+        }
         try
         {
             if (_descriptor.InterruptGracePeriod is { } grace && !OperatingSystem.IsWindows()
@@ -1032,6 +1149,9 @@ internal sealed class CliRunEngine : ICliDriver
     public bool Forget(string runId)
     {
         if (!_processes.TryRemove(runId, out var info)) return false;
+        // A forgotten run must not come back after a quota wait.
+        try { info.CancelQuotaWait(RunStopReason.UserStop); }
+        catch (Exception ex) { Logger.LogWarning(ex, "Cancelling the quota wait threw for {Cli} {RunId}", CliType, runId); }
         try { info.OutputLog?.Dispose(); } catch { }
         ReleasePerRunWorkspaceState(info);
         return true;
@@ -1173,6 +1293,55 @@ internal sealed class CliRunEngine : ICliDriver
         {
             lock (this)
                 QuotaWaitTask ??= start();
+        }
+
+        // A Stop or Forget from outside the engine ends a quota wait for good. The
+        // token is cancelled even before the wait begins, so a stop that lands while
+        // the quota probe still runs also prevents the restart.
+        private readonly CancellationTokenSource _quotaWaitCancel = new();
+        public CancellationToken QuotaWaitCancelled => _quotaWaitCancel.Token;
+        public RunStopReason? QuotaWaitStopReason { get; private set; }
+
+        public void CancelQuotaWait(RunStopReason reason)
+        {
+            lock (this)
+            {
+                if (QuotaWaitStopReason is not null) return;
+                QuotaWaitStopReason = reason;
+            }
+            _quotaWaitCancel.Cancel();
+        }
+    }
+
+    /// <summary>
+    /// Holds a RunId from the start of <see cref="StartCoreAsync"/> until the run is
+    /// registered, so an overlapping start with the same id is refused and a Stop that
+    /// arrives before the spawn is applied to the child as soon as it exists.
+    /// </summary>
+    private sealed class StartReservation
+    {
+        private bool _handedOff;
+        private RunStopReason? _pendingStop;
+
+        /// <summary>Record a stop for the run being started. False once the run is registered.</summary>
+        public bool TryRequestStop(RunStopReason reason)
+        {
+            lock (this)
+            {
+                if (_handedOff) return false;
+                _pendingStop ??= reason;
+                return true;
+            }
+        }
+
+        /// <summary>Mark the run as registered and return a stop that was requested before.</summary>
+        public RunStopReason? HandOff()
+        {
+            lock (this)
+            {
+                _handedOff = true;
+                return _pendingStop;
+            }
         }
     }
 }

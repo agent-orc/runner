@@ -111,4 +111,14 @@ public class ClaudeEventAdapterToleranceTests
         Assert.Null(started.Cwd);
         Assert.Null(started.ApiKeySource);
     }
+
+    // CAR-47: a frame whose message is null or not an object maps to nothing and does
+    // not throw while the iterator is enumerated.
+    [Theory]
+    [InlineData("""{"type":"assistant","message":null}""")]
+    [InlineData("""{"type":"assistant","message":"text"}""")]
+    [InlineData("""{"type":"user","message":null}""")]
+    [InlineData("""{"type":"user","message":42}""")]
+    public void MessageThatIsNotAnObject_MapsToNothing(string line)
+        => Assert.Empty(Map(line));
 }

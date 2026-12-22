@@ -117,7 +117,7 @@ public static class ClaudeEventAdapter
             }
             case "assistant":
             {
-                if (!root.TryGetProperty("message", out var msg)) yield break;
+                if (!root.TryGetProperty("message", out var msg) || msg.ValueKind != JsonValueKind.Object) yield break;
                 if (!msg.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array) yield break;
 
                 // We do not emit a separate TurnStarted: claude has no distinct
@@ -158,7 +158,7 @@ public static class ClaudeEventAdapter
             }
             case "user":
             {
-                if (!root.TryGetProperty("message", out var msg)) yield break;
+                if (!root.TryGetProperty("message", out var msg) || msg.ValueKind != JsonValueKind.Object) yield break;
                 if (!msg.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array) yield break;
                 foreach (var part in content.EnumerateArray())
                 {

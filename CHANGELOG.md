@@ -32,6 +32,19 @@ All notable changes to CodingAgentRunner are recorded here. The format follows
 - A Codex session turn reports the usage of all its model requests, not only the
   last one.
 
+### Fixed
+
+- A run always ends with its result or a clear error, and Stop ends it for good
+  (CAR-47). An output line the adapter cannot read no longer stops the output
+  reader of a one-shot run; later events, the result and the outcome still arrive.
+  `Stop` or `Forget` during a quota wait ends the run as stopped instead of
+  starting the CLI again. A second start with a run id that is still starting,
+  running or waiting is refused, and a `Stop` before the spawn is applied to the
+  child. A subscriber that throws no longer keeps an event from the other
+  subscribers or leaves `StreamAsync` open. Claude `assistant`/`user` frames with a
+  non-object `message` and Codex `turn.failed` frames with a string `error` are
+  read tolerantly.
+
 ## [0.9.0] - 2026-12-19
 
 ### Added
